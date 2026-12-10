@@ -18,6 +18,7 @@ Bộ mã nguồn Google Apps Script cho **Hệ thống quản lý và tạo báo
 | `ApprovalService.gs` | Gửi duyệt, yêu cầu chỉnh sửa, phê duyệt, mở lại, hủy |
 | `WordService.gs` | Xuất DOCX theo mẫu Word do ADMIN quản lý; cấu hình hệ thống |
 | `TheThucService.gs` | Xuất Word chuẩn thể thức **Nghị định 30/2020/NĐ-CP**, kiểm tra thể thức, chuẩn hóa trình bày và văn phong hành chính |
+| `DemoData.gs` | `taoDuLieuDemo()` / `xoaDuLieuDemo()`: dữ liệu mẫu cho toàn bộ Sheet (tùy chọn) |
 | `Version.gs` | Số phiên bản, ngày cập nhật, mã build (GitHub Action tự đóng dấu) |
 | `AuditService.gs` | Nhật ký, thông báo trong ứng dụng, nhắc hạn |
 | `Index.html`, `CSS.html`, `JS.html` | Giao diện một trang, menu đổi theo vai trò, dùng được trên điện thoại |
@@ -34,7 +35,7 @@ Bộ mã nguồn Google Apps Script cho **Hệ thống quản lý và tạo báo
 1. Mở dự án Apps Script đang có (dự án chứa Code.gs cũ).
 2. **Thay toàn bộ nội dung `Code.gs` cũ** bằng `Code.gs` mới. Nếu giữ file cũ, hệ thống sẽ báo lỗi khai báo trùng `CAU_TRUC_SHEET`.
 3. Tạo thêm các tệp **Tập lệnh** (dấu + > Tập lệnh), đặt **đúng tên** (không gõ đuôi .gs):
-   `Config`, `Auth`, `UserService`, `UnitService`, `DocumentService`, `AIService`, `ReportService`, `AssignmentService`, `ApprovalService`, `WordService`, `AuditService`, `TheThucService`, `Version`. Dán nội dung tương ứng vào từng tệp.
+   `Config`, `Auth`, `UserService`, `UnitService`, `DocumentService`, `AIService`, `ReportService`, `AssignmentService`, `ApprovalService`, `WordService`, `AuditService`, `TheThucService`, `Version`, `DemoData` (tùy chọn). Dán nội dung tương ứng vào từng tệp.
 4. Tạo các tệp **HTML** (dấu + > HTML): `Index`, `CSS`, `JS`. Dán nội dung tương ứng.
 5. (Khuyến nghị) Cài đặt dự án > tick *Hiển thị tệp kê khai "appsscript.json"* rồi dán nội dung `appsscript.json`. Bước này đặt múi giờ Việt Nam và bật Drive API, cần để đọc tệp **.DOC** đời cũ.
 6. Chọn hàm **`caiDatHeThong`** > **Chạy** > cấp quyền.
@@ -155,3 +156,15 @@ Sau khi bật tự động, **không sửa code trực tiếp trong trình soạ
 - Nếu dùng tự động triển khai với `DEPLOYMENT_ID` thì link `/exec` không đổi, không cần sửa `index.html`.
 - Bật Pages (nếu chưa bật): **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save**.
 - Biểu tượng app nằm trong thư mục `icon/`; tên và màu trong `manifest.webmanifest`.
+
+## 13. Dữ liệu demo
+
+Tệp `DemoData.gs` điền dữ liệu mẫu có liên kết đúng mã cho cả 16 Sheet: 8 đơn vị, khoảng 19 tài khoản (lãnh đạo, nhân viên từng đơn vị), 4 văn bản chỉ đạo, 10 yêu cầu, 9 báo cáo ở đủ trạng thái (Bản nháp, Đang thực hiện, Chờ duyệt, Cần chỉnh sửa, Đã phê duyệt), nhiệm vụ, minh chứng (PDF thật trên Drive), lịch sử duyệt, thông báo, nhật ký, AI_JOBS, phiên bản.
+
+1. Chạy `caiDatHeThong()` trước (nếu chưa chạy).
+2. Chọn hàm **`taoDuLieuDemo`** → **Chạy** (mất khoảng 1 đến 3 phút).
+3. Mở **Nhật ký thực thi**: có danh sách tài khoản demo và **một mật khẩu chung, chỉ hiện một lần**. Tài khoản `admin`, `gd.thieuhoa`, `nv.thieuhoa` đã có thì giữ nguyên mật khẩu cũ.
+4. Chạy lại `taoDuLieuDemo()` sẽ không tạo trùng.
+5. Muốn xóa sạch: chạy **`xoaDuLieuDemo()`**. Hàm chỉ xóa các dòng demo và các dòng phát sinh khi thao tác trên báo cáo demo; tệp PDF demo được chuyển vào Thùng rác Drive.
+
+Gợi ý thử: đăng nhập `gd.dongson` để duyệt báo cáo đang chờ, `nv.bimson` để sửa báo cáo bị trả lại, `nv.samson` để làm nhiệm vụ đang dở, `gd.thieuhoa` để xuất Word báo cáo đã phê duyệt.
