@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <title><?= gd.tieuDe ?></title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <?!= include('CSS'); ?>
+</head>
+<body>
+  <!-- MÀN HÌNH ĐĂNG NHẬP: trên máy tính có ảnh nền toàn màn hình (cấu hình), khung đăng nhập nằm bên trên -->
+  <div id="manDangNhap" class="<?= gd.nen ? 'coNen' : '' ?>">
+    <div class="nenAnh" <? if (gd.nen) { ?>style="background-image:url('<?= gd.nen ?>')"<? } ?>></div>
+    <div class="cotDN">
+      <div class="thuongHieu">
+        <? if (gd.logo) { ?><img class="logoAnh" src="<?= gd.logo ?>" alt="Logo"><? } ?>
+        <div>
+          <div class="tdHeThong <?= gd.tieuDeDam ? 'dam' : '' ?> <?= gd.tieuDeGach ? 'gach' : '' ?>"><?= gd.tieuDe ?></div>
+          <div class="tdDonVi <?= gd.donViDam ? 'dam' : '' ?> <?= gd.donViGach ? 'gach' : '' ?>"><?= gd.donVi ?></div>
+        </div>
+      </div>
+      <div class="hopDN">
+        <div class="bieuTuongDN">
+          <? if (gd.logo) { ?><img src="<?= gd.logo ?>" alt=""><? } else { ?><i data-lucide="user-cog"></i><? } ?>
+        </div>
+        <h1>Đăng nhập hệ thống</h1>
+        <p class="phu">Đăng nhập bằng tài khoản do quản trị viên cấp</p>
+        <div id="loiDN" class="loi an"></div>
+        <form id="formDN" autocomplete="on">
+          <label class="nhanDN">Tài khoản</label>
+          <div class="oDN"><i data-lucide="user"></i><input id="dnTen" autocomplete="username" placeholder="Nhập tên đăng nhập được cấp" required></div>
+          <label class="nhanDN">Mật khẩu</label>
+          <div class="oDN"><i data-lucide="lock"></i><input id="dnMk" type="password" autocomplete="current-password" placeholder="••••••••" required>
+            <button type="button" class="nutMat" onclick="hienMatKhau()" aria-label="Hiện mật khẩu"><i data-lucide="eye" id="iconMat"></i></button></div>
+          <label class="ghiNho"><input type="checkbox" id="dnNho"><span>Ghi nhớ đăng nhập trên máy này (30 ngày)</span></label>
+          <button class="nutDN" id="nutDN" type="submit"><span>ĐĂNG NHẬP</span><i data-lucide="arrow-right"></i></button>
+        </form>
+        <div class="capNhat"><i data-lucide="calendar-check"></i>Cập nhật ngày <b id="ngayCapNhat"></b> · Phiên bản <?= gd.phienBan ?></div>
+        <? if (gd.thongBao) { ?>
+        <div class="hopThongBaoDN"><div class="tdTB"><i data-lucide="megaphone"></i>Thông báo</div><div class="ndTB"><?= gd.thongBao ?></div></div>
+        <? } ?>
+        <p class="mo goiY">Quên mật khẩu? Liên hệ quản trị viên hoặc lãnh đạo đơn vị.</p>
+        <p class="mo goiY anDesktop"><i data-lucide="smartphone"></i> Thêm vào màn hình chính: mở menu trình duyệt › “Thêm vào màn hình chính”.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ỨNG DỤNG -->
+  <div id="ungDung" class="an">
+    <aside id="menuTrai">
+      <div class="dau">
+        <? if (gd.logo) { ?><img class="logoNho" src="<?= gd.logo ?>" alt=""><? } else { ?><div class="logoChu">VN</div><? } ?>
+        <div>
+          <b class="<?= gd.tieuDeDam ? 'dam' : 'thuong' ?> <?= gd.tieuDeGach ? 'gach' : '' ?>"><?= gd.tieuDe ?></b>
+          <small class="<?= gd.donViDam ? 'dam' : '' ?> <?= gd.donViGach ? 'gach' : '' ?>"><?= gd.donVi ?></small>
+        </div>
+      </div>
+      <nav id="menu"></nav>
+      <div class="cuoi">
+        <div id="tenNguoiDung" style="font-weight:800"></div>
+        <div id="vaiTroNguoiDung" style="opacity:.85"></div>
+        <div style="margin-top:10px;display:flex;gap:12px">
+          <a style="color:#fff" onclick="moDoiMatKhau()">Đổi mật khẩu</a>
+          <a style="color:#fff" onclick="dangXuat()">Đăng xuất</a>
+        </div>
+      </div>
+    </aside>
+    <main id="noiDung">
+      <div class="thanhTren">
+        <? if (gd.logo) { ?><img class="logoTren" src="<?= gd.logo ?>" alt=""><? } ?>
+        <h2 id="tieuDeTrang">Trang chủ</h2>
+        <button class="nutTron chuong" onclick="moThongBao()" aria-label="Thông báo"><i data-lucide="bell"></i><i class="so an" id="soTB"></i></button>
+      </div>
+      <div id="bangPhienBan" class="an"></div>
+      <div class="trang" id="trang"></div>
+    </main>
+    <!-- Dock menu dưới trên điện thoại -->
+    <nav id="dock"></nav>
+  </div>
+
+  <div id="lopPhu" class="an" onclick="if(event.target===this)dongHop()"><div id="hopThoai"></div></div>
+  <div id="lopMenu" class="an" onclick="if(event.target===this)dongMenuThem()"><div id="menuThem"></div></div>
+  <div id="thongBaoNhanh" class="an"></div>
+  <div id="dangTai" class="an"></div>
+
+  <script>var GD = <?!= gdJson ?>;</script>
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <?!= include('JS'); ?>
+</body>
+</html>

@@ -1,0 +1,718 @@
+<script>
+/* ================== VNPOST REPORT AI v1.0 - Giao diện ================== */
+var TOKEN = localStorage.getItem('vnp_token') || sessionStorage.getItem('vnp_token') || '';
+var USER = null;
+var TRANG_HIEN_TAI = 'dashboard';
+var TT = { DRAFT:'Bản nháp', IN_PROGRESS:'Đang thực hiện', SUBMITTED:'Chờ duyệt', REVISION:'Cần chỉnh sửa', APPROVED:'Đã phê duyệt', EXPORTED:'Đã xuất Word', REOPENED:'Đã mở lại', CANCELLED:'Đã hủy' };
+var VT = { ADMIN:'Quản trị hệ thống', LANH_DAO:'Lãnh đạo', NHAN_VIEN:'Nhân viên' };
+var hen = null; // hẹn giờ lưu nháp
+
+/* ---------- Tiện ích ---------- */
+function $(id){ return document.getElementById(id); }
+function e(s){ return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function ngay(s){ if(!s) return ''; var m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})(T(\d{2}):(\d{2}))?/); if(!m) return e(s); return m[3]+'/'+m[2]+'/'+m[1] + (m[4] && (m[5]!=='00'||m[6]!=='00') ? ' '+m[5]+':'+m[6] : ''); }
+function ngayInput(s){ var m = String(s||'').match(/^(\d{4}-\d{2}-\d{2})/); return m ? m[1] : ''; }
+function huy(st, qh){ return '<span class="huy '+e(st)+'">'+e(TT[st]||st)+'</span>' + (qh ? ' <span class="huy quaHan">Quá hạn</span>' : ''); }
+function icon(){ if (window.lucide) lucide.createIcons(); }
+function bao(msg, loi){ var t=$('thongBaoNhanh'); t.textContent=msg; t.style.background = loi ? '#c62828' : '#263238'; t.classList.remove('an'); clearTimeout(t._h); t._h=setTimeout(function(){ t.classList.add('an'); }, loi ? 6000 : 3000); }
+var soDangTai = 0;
+function tai(b){ soDangTai += b ? 1 : -1; $('dangTai').classList.toggle('an', soDangTai <= 0); }
+
+function api(ten){
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function(ok, loi){
+    tai(true);
+    var r = google.script.run.withSuccessHandler(function(res){
+      tai(false);
+      if (res && res.ok === false){
+        if (res.code === 'PHIEN_HET_HAN'){ xoaPhien(); hienDangNhap(res.error); }
+        loi(new Error(res.error)); return;
+      }
+      ok(res ? res.data : res);
+    }).withFailureHandler(function(err){ tai(false); loi(err); });
+    r[ten].apply(r, [TOKEN].concat(args));
+  });
+}
+function loiApi(err){ bao(err && err.message ? err.message : String(err), true); }
+
+function docTep(input){
+  return new Promise(function(ok, loi){
+    var f = input.files && input.files[0];
+    if (!f) return ok(null);
+    if (f.size > 15*1024*1024) return loi(new Error('Tệp vượt quá 15 MB.'));
+    var r = new FileReader();
+    r.onload = function(){ ok({ name: f.name, mimeType: f.type || doanMime(f.name), base64: String(r.result).split(',')[1] }); };
+    r.onerror = function(){ loi(new Error('Không đọc được tệp.')); };
+    r.readAsDataURL(f);
+  });
+}
+function doanMime(ten){ var x = ten.split('.').pop().toLowerCase(); return { pdf:'application/pdf', docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc:'application/msword', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png' }[x] || ''; }
+function luuXuong(ten, mime, b64){
+  var bin = atob(b64), arr = new Uint8Array(bin.length);
+  for (var i=0;i<bin.length;i++) arr[i] = bin.charCodeAt(i);
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([arr], { type: mime }));
+  a.download = ten; document.body.appendChild(a); a.click(); a.remove();
+}
+function taiTep(fileId){ api('downloadFile', fileId).then(function(f){ luuXuong(f.ten, f.mimeType, f.base64); }).catch(loiApi); }
+
+/* ---------- Icon màu, dock menu dưới (điện thoại) ---------- */
+var MAU_IC = { dashboard:'c1', documents:'c2', reports:'c3', tasks:'c4', approval:'c5', users:'c6', units:'c7', logs:'c10', settings:'c9', them:'c8', matkhau:'c4', dangxuat:'c5' };
+var TEN_NGAN = { dashboard:'Trang chủ', documents:'Văn bản', reports:'Báo cáo', tasks:'Nhiệm vụ', approval:'Duyệt', users:'Nhân sự', units:'Đơn vị', logs:'Nhật ký', settings:'Cấu hình' };
+function icMau(id, ten){ return '<span class="ic '+(MAU_IC[id]||'c1')+'"><i data-lucide="'+ten+'"></i></span>'; }
+var SO_MUC_DOCK = 4;
+function veDock(user){
+  var chinh = user.menu.slice(0, SO_MUC_DOCK), phu = user.menu.slice(SO_MUC_DOCK);
+  $('dock').innerHTML = chinh.map(function(m){ return '<a data-id="'+m.id+'" onclick="di(\''+m.id+'\')">'+icMau(m.id, m.icon)+'<span>'+e(TEN_NGAN[m.id]||m.ten)+'</span></a>'; }).join('') +
+    '<a onclick="moMenuThem()">'+icMau('them','layout-grid')+'<span>Thêm</span></a>';
+  $('menuThem').innerHTML = '<div class="keo"></div><div class="nguoiDung">'+icMau('users','user-round')+'<div><b>'+e(user.hoTen)+'</b><div class="mo">'+e(user.tenVaiTro)+' · '+e(user.tenDonVi)+'</div></div></div>' +
+    '<div class="luoi">' + phu.map(function(m){ return '<a onclick="di(\''+m.id+'\')">'+icMau(m.id, m.icon)+e(m.ten)+'</a>'; }).join('') +
+    '<a onclick="dongMenuThem();moDoiMatKhau()">'+icMau('matkhau','key-round')+'Đổi mật khẩu</a>' +
+    '<a onclick="dongMenuThem();dangXuat()">'+icMau('dangxuat','log-out')+'Đăng xuất</a></div>';
+  icon();
+}
+function moMenuThem(){ $('lopMenu').classList.remove('an'); }
+function dongMenuThem(){ $('lopMenu').classList.add('an'); }
+function hienMatKhau(){ var i=$('dnMk'); i.type = i.type === 'password' ? 'text' : 'password'; }
+
+/* ---------- Cảnh báo phiên bản mới ---------- */
+var lanKiemTraPB = 0;
+function kiemTraPhienBan(){
+  if (Date.now() - lanKiemTraPB < 60000) return; lanKiemTraPB = Date.now();
+  google.script.run.withSuccessHandler(function(v){
+    if (!v || !v.build || v.build === GD.build) return;
+    var b = $('bangPhienBan');
+    b.innerHTML = '<i data-lucide="sparkles"></i><div>Đã có phiên bản mới '+e(v.so)+' (cập nhật '+ngay(v.ngay)+').<div class="mo">'+e(v.ghiChu||'')+'</div></div>' +
+      (GD.url ? '<a class="nut nho" href="'+e(GD.url)+'" target="_top">Tải lại</a>' : '<button class="nut nho" onclick="location.reload()">Tải lại</button>');
+    b.classList.remove('an'); icon();
+    if (!window.__daBaoPB) { window.__daBaoPB = true; bao('Đã có phiên bản mới. Lưu công việc rồi bấm Tải lại.'); }
+  }).getAppVersion();
+}
+setInterval(kiemTraPhienBan, 5 * 60000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) kiemTraPhienBan(); });
+
+function moHop(html){ $('hopThoai').innerHTML = html; $('lopPhu').classList.remove('an'); icon(); }
+function dongHop(){ $('lopPhu').classList.add('an'); }
+function giaTri(id){ var x=$(id); return x ? x.value : ''; }
+
+/* ---------- Đăng nhập ---------- */
+function luuPhien(token, nho){ TOKEN = token; (nho ? localStorage : sessionStorage).setItem('vnp_token', token); }
+function xoaPhien(){ TOKEN=''; localStorage.removeItem('vnp_token'); sessionStorage.removeItem('vnp_token'); USER=null; }
+function hienDangNhap(msg){ $('ungDung').classList.add('an'); $('manDangNhap').classList.remove('an'); if (msg){ $('loiDN').textContent=msg; $('loiDN').classList.remove('an'); } }
+
+$('formDN').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  $('loiDN').classList.add('an'); $('nutDN').disabled = true; $('nutDN').textContent = 'Đang đăng nhập...';
+  google.script.run.withSuccessHandler(function(r){
+    $('nutDN').disabled = false; $('nutDN').textContent = 'Đăng nhập';
+    if (!r.ok){ $('loiDN').textContent = r.error; $('loiDN').classList.remove('an'); return; }
+    luuPhien(r.data.token, $('dnNho').checked); $('dnMk').value='';
+    vaoUngDung(r.data.user);
+  }).withFailureHandler(function(err){ $('nutDN').disabled=false; $('nutDN').textContent='Đăng nhập'; $('loiDN').textContent=err.message; $('loiDN').classList.remove('an'); })
+  .loginUser($('dnTen').value, $('dnMk').value, $('dnNho').checked);
+});
+
+function dangXuat(){ google.script.run.logoutUser(TOKEN); xoaPhien(); hienDangNhap(); }
+
+function vaoUngDung(user){
+  USER = user;
+  $('manDangNhap').classList.add('an'); $('ungDung').classList.remove('an');
+  $('tenNguoiDung').textContent = user.hoTen;
+  $('vaiTroNguoiDung').textContent = user.tenVaiTro + (user.chucVu ? ' - ' + user.chucVu : '') + ' | ' + user.tenDonVi;
+  $('menu').innerHTML = user.menu.map(function(m){ return '<a data-id="'+m.id+'" onclick="di(\''+m.id+'\')">'+icMau(m.id, m.icon)+e(m.ten)+'</a>'; }).join('');
+  veDock(user);
+  di('dashboard');
+  if (user.canDoiMatKhau) setTimeout(function(){ moDoiMatKhau(true); }, 300);
+}
+
+function moDoiMatKhau(batBuoc){
+  moHop('<h3>Đổi mật khẩu</h3>' + (batBuoc ? '<div class="canh">Bạn đang dùng mật khẩu tạm. Vui lòng đổi mật khẩu mới.</div>' : '') +
+    '<div class="o"><label>Mật khẩu hiện tại</label><input type="password" id="mkCu"></div>' +
+    '<div class="o"><label>Mật khẩu mới (≥ 8 ký tự, có chữ và số)</label><input type="password" id="mkMoi"></div>' +
+    '<div class="o"><label>Nhập lại mật khẩu mới</label><input type="password" id="mkMoi2"></div>' +
+    '<div class="nhomNut"><button class="nut" onclick="doiMatKhau()">Lưu</button><button class="nut phu" onclick="dongHop()">Đóng</button></div>');
+}
+function doiMatKhau(){
+  if (giaTri('mkMoi') !== giaTri('mkMoi2')) return bao('Mật khẩu nhập lại không khớp.', true);
+  api('changePassword', giaTri('mkCu'), giaTri('mkMoi')).then(function(){ dongHop(); bao('Đã đổi mật khẩu.'); USER.canDoiMatKhau=false; }).catch(loiApi);
+}
+
+/* ---------- Điều hướng ---------- */
+var TIEU_DE = { dashboard:'Trang chủ', documents:'Văn bản chỉ đạo', document:'Chi tiết văn bản', reports:'Báo cáo', report:'Báo cáo', tasks:'Nhiệm vụ', approval:'Duyệt báo cáo', users:'Quản lý nhân sự', units:'Quản lý đơn vị', logs:'Nhật ký hoạt động', settings:'Cấu hình hệ thống' };
+function di(trang, thamSo){
+  if (hen) { clearInterval(hen); hen = null; }
+  if (window.__chuaLuu && !confirm('Có nội dung chưa lưu. Rời trang?')) return;
+  window.__chuaLuu = false;
+  TRANG_HIEN_TAI = trang;
+  dongMenuThem();
+  document.querySelectorAll('#menu a, #dock a[data-id]').forEach(function(a){ a.classList.toggle('chon', a.getAttribute('data-id') === trang || (trang==='document'&&a.getAttribute('data-id')==='documents') || (trang==='report'&&a.getAttribute('data-id')==='reports')); });
+  $('menuTrai').classList.remove('hien');
+  $('tieuDeTrang').textContent = TIEU_DE[trang] || '';
+  $('trang').innerHTML = '<div class="mo">Đang tải...</div>';
+  var f = { dashboard:veTrangChu, documents:veVanBan, document:veChiTietVanBan, reports:veBaoCao, report:veChiTietBaoCao, tasks:veNhiemVu, approval:veDuyet, users:veNhanSu, units:veDonVi, logs:veNhatKy, settings:veCauHinh }[trang];
+  if (f) f(thamSo);
+  window.scrollTo(0,0);
+}
+
+/* ---------- Thông báo ---------- */
+function capNhatSoTB(n){ $('soTB').textContent = n; $('soTB').classList.toggle('an', !n); }
+function moThongBao(){
+  api('getNotifications').then(function(ds){
+    moHop('<h3>Thông báo</h3><div class="danhSachTB">' + (ds.length ? ds.map(function(t){
+      return '<div class="'+(t['Đã đọc']===true?'':'moi')+'"><b>'+e(t['Tiêu đề'])+'</b><div>'+e(t['Nội dung'])+'</div><div class="mo">'+ngay(t['Thời điểm tạo'])+
+        (t['Mã đối tượng liên quan'] && /^BC/.test(t['Mã đối tượng liên quan']) ? ' · <a onclick="dongHop();di(\'report\',\''+e(t['Mã đối tượng liên quan'])+'\')">Mở báo cáo</a>' : '')+'</div></div>';
+    }).join('') : '<p class="mo">Chưa có thông báo.</p>') + '</div><div class="nhomNut" style="margin-top:10px"><button class="nut phu" onclick="dongHop()">Đóng</button></div>');
+    api('markNotificationsRead').then(function(){ capNhatSoTB(0); });
+  }).catch(loiApi);
+}
+
+/* ================== TRANG CHỦ ================== */
+function bangNhanh(ds, rong){
+  if (!ds.length) return '<p class="mo">'+rong+'</p>';
+  return '<table class="bang"><thead><tr><th>Mã</th><th>Báo cáo</th><th>Đơn vị</th><th>Hạn</th><th>Trạng thái</th></tr></thead><tbody>' + ds.map(function(b){
+    return '<tr><td data-nhan="Mã"><a onclick="di(\'report\',\''+e(b.ma)+'\')">'+e(b.ma)+'</a></td><td data-nhan="Báo cáo">'+e(b.ten)+'</td><td data-nhan="Đơn vị">'+e(b.donVi)+'</td><td data-nhan="Hạn">'+ngay(b.han)+'</td><td data-nhan="">'+huy(b.trangThai)+'</td></tr>';
+  }).join('') + '</tbody></table>';
+}
+function veTrangChu(){
+  api('getDashboard').then(function(d){
+    capNhatSoTB(d.chuaDoc);
+    var mau = ['c1','c2','c3','c4','c5','c6','c7','c8'];
+    var h = '<div class="luoiThe">' + d.the.map(function(t, i){ return '<div class="soLieu"><span class="ic '+mau[i%mau.length]+'"><i data-lucide="'+t[2]+'"></i></span><div><b>'+t[1]+'</b><span>'+e(t[0])+'</span></div></div>'; }).join('') + '</div>';
+    if (USER.vaiTro !== 'NHAN_VIEN') h += '<div class="the"><h3><i data-lucide="badge-check"></i>Báo cáo cần duyệt</h3>' + bangNhanh(d.choDuyet, 'Không có báo cáo chờ duyệt.') + '</div>';
+    if (d.nhiemVu.length || USER.vaiTro === 'NHAN_VIEN') h += '<div class="the"><h3><i data-lucide="list-checks"></i>Nhiệm vụ của tôi</h3>' + (d.nhiemVu.length ? '<table class="bang"><thead><tr><th>Nhiệm vụ</th><th>Báo cáo</th><th>Hạn</th><th>Ưu tiên</th></tr></thead><tbody>' + d.nhiemVu.map(function(g){
+      return '<tr><td data-nhan="Nhiệm vụ">'+e(g['Nội dung nhiệm vụ']||g['Mã nhiệm vụ'])+'</td><td data-nhan="Báo cáo"><a onclick="di(\'report\',\''+e(g['Mã báo cáo'])+'\')">'+e(g['Mã báo cáo'])+'</a></td><td data-nhan="Hạn">'+ngay(g['Thời hạn'])+'</td><td data-nhan="Ưu tiên">'+e(g['Mức độ ưu tiên'])+'</td></tr>'; }).join('') + '</tbody></table>' : '<p class="mo">Chưa có nhiệm vụ được giao.</p>') + '</div>';
+    h += '<div class="the"><h3><i data-lucide="triangle-alert"></i>Báo cáo cần chỉnh sửa</h3>' + bangNhanh(d.canSua, 'Không có.') + '</div>';
+    h += '<div class="the"><h3><i data-lucide="alarm-clock"></i>Sắp đến hạn (7 ngày)</h3>' + bangNhanh(d.sapHan, 'Không có báo cáo sắp đến hạn.') + '</div>';
+    h += '<div class="the"><h3><i data-lucide="octagon-alert"></i>Quá hạn</h3>' + bangNhanh(d.quaHan, 'Không có báo cáo quá hạn.') + '</div>';
+    $('trang').innerHTML = h; icon();
+  }).catch(loiApi);
+}
+
+/* ================== VĂN BẢN ================== */
+var DON_VI = null;
+function layDonVi(){ return DON_VI ? Promise.resolve(DON_VI) : api('getUnitOptions').then(function(d){ DON_VI = d; return d; }); }
+
+function veVanBan(){
+  $('trang').innerHTML = '<div class="the"><div class="nhomNut" style="margin-bottom:12px"><button class="nut" onclick="moTaiVanBan()"><i data-lucide="upload"></i>Tải văn bản mới</button>' +
+    '<input class="ip" id="timVB" placeholder="Tìm số, trích yếu, cơ quan..." style="max-width:280px" onkeydown="if(event.key===\'Enter\')taiDsVanBan()">' +
+    '<button class="nut phu" onclick="taiDsVanBan()"><i data-lucide="search"></i>Tìm</button></div><div id="dsVB" class="mo">Đang tải...</div></div>';
+  icon(); taiDsVanBan();
+}
+function taiDsVanBan(){
+  api('getDocuments', { q: giaTri('timVB') }).then(function(ds){
+    $('dsVB').innerHTML = ds.length ? '<table class="bang"><thead><tr><th>Mã</th><th>Số văn bản</th><th>Trích yếu</th><th>Cơ quan ban hành</th><th>Hạn báo cáo</th><th>AI</th><th>Báo cáo</th></tr></thead><tbody>' + ds.map(function(v){
+      return '<tr><td data-nhan="Mã"><a onclick="di(\'document\',\''+e(v['Mã văn bản'])+'\')">'+e(v['Mã văn bản'])+'</a></td><td data-nhan="Số văn bản">'+e(v['Số văn bản'])+'<div class="mo">'+ngay(v['Ngày ban hành'])+'</div></td><td data-nhan="Trích yếu">'+e(v['Trích yếu'])+'</td><td data-nhan="Cơ quan">'+e(v['Cơ quan ban hành'])+'</td><td data-nhan="Hạn">'+ngay(v['Hạn báo cáo'])+'</td><td data-nhan="AI">'+e(v['Trạng thái phân tích AI'])+'</td><td data-nhan="Báo cáo">'+v.soBaoCao+'</td></tr>';
+    }).join('') + '</tbody></table>' : '<p class="mo">Chưa có văn bản.</p>';
+  }).catch(loiApi);
+}
+function moTaiVanBan(){
+  layDonVi().then(function(dv){
+    var chonDV = USER.vaiTro === 'ADMIN' ? '<div class="o"><label>Đơn vị phải thực hiện (chọn nhiều)</label><div style="max-height:160px;overflow:auto;border:1px solid var(--vien);border-radius:8px;padding:8px">' +
+      dv.map(function(d){ return '<label style="display:flex;gap:6px;font-weight:normal;color:inherit"><input type="checkbox" class="chonDV" value="'+e(d.ma)+'" style="width:auto">'+e(d.ten)+'</label>'; }).join('') + '</div></div>' : '';
+    moHop('<h3>Tải văn bản cấp trên</h3>' +
+      '<div class="o"><label>Tệp văn bản (PDF, DOCX, DOC, JPG, PNG - tối đa 15 MB)</label><input type="file" id="tepVB" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png"></div>' +
+      '<div class="mo" style="margin-bottom:10px">Có thể để trống các ô dưới, AI sẽ tự nhận diện khi phân tích.</div>' +
+      '<div class="hang"><div class="o"><label>Số văn bản</label><input id="vbSo"></div><div class="o"><label>Ngày ban hành</label><input type="date" id="vbNgay"></div></div>' +
+      '<div class="o"><label>Cơ quan ban hành</label><input id="vbCQ"></div>' +
+      '<div class="o"><label>Trích yếu</label><textarea id="vbTY" rows="2"></textarea></div>' +
+      '<div class="hang"><div class="o"><label>Ngày nhận</label><input type="date" id="vbNhan"></div><div class="o"><label>Hạn báo cáo</label><input type="date" id="vbHan"></div></div>' +
+      chonDV + '<div class="o" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="vbAI" checked style="width:auto"><label for="vbAI" style="margin:0">Phân tích bằng AI ngay sau khi tải lên</label></div>' +
+      '<div class="nhomNut"><button class="nut" id="nutTaiVB" onclick="taiVanBanLen()"><i data-lucide="upload"></i>Tải lên</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+  }).catch(loiApi);
+}
+function taiVanBanLen(){
+  var nut = $('nutTaiVB'); nut.disabled = true; nut.textContent = 'Đang tải...';
+  docTep($('tepVB')).then(function(f){
+    if (!f) throw new Error('Vui lòng chọn tệp văn bản.');
+    var dv = Array.prototype.map.call(document.querySelectorAll('.chonDV:checked'), function(x){ return x.value; });
+    return api('uploadDocument', { soVanBan: giaTri('vbSo'), ngayBanHanh: giaTri('vbNgay'), coQuan: giaTri('vbCQ'), trichYeu: giaTri('vbTY'), ngayNhan: giaTri('vbNhan'), hanBaoCao: giaTri('vbHan'), donViNhan: dv }, f);
+  }).then(function(vb){
+    var chayAI = $('vbAI').checked; dongHop(); bao('Đã tải lên ' + vb['Mã văn bản']);
+    di('document', vb['Mã văn bản']);
+    if (chayAI) setTimeout(function(){ phanTichAI(vb['Mã văn bản']); }, 400);
+  }).catch(function(err){ nut.disabled=false; nut.textContent='Tải lên'; loiApi(err); });
+}
+function phanTichAI(ma){
+  bao('AI đang đọc và phân tích văn bản, có thể mất 1-3 phút...');
+  var o = $('trangThaiAI'); if (o) o.innerHTML = '<div class="canh">AI đang phân tích văn bản, vui lòng chờ...</div>';
+  api('analyzeDocument', ma).then(function(kq){
+    bao('AI đã tạo đề cương ' + kq.soMuc + ' mục. Vui lòng kiểm tra trước khi xác nhận.');
+    if (TRANG_HIEN_TAI === 'document') veChiTietVanBan(ma, kq);
+  }).catch(function(err){ loiApi(err); if (TRANG_HIEN_TAI === 'document') veChiTietVanBan(ma); });
+}
+
+var DE_CUONG = [];
+function veChiTietVanBan(ma, kqAI){
+  api('getDocumentDetail', ma).then(function(d){
+    var v = d.vanBan; DE_CUONG = d.yeuCau;
+    var laQL = USER.vaiTro !== 'NHAN_VIEN';
+    var h = '<div class="nhomNut" style="margin-bottom:12px"><button class="nut phu nho" onclick="di(\'documents\')"><i data-lucide="arrow-left"></i>Danh sách</button></div>';
+    h += '<div class="the"><h3><i data-lucide="file-text"></i>' + e(v['Mã văn bản']) + ' · ' + e(v['Số văn bản'] || 'Chưa có số') + '</h3>' +
+      '<div class="hang"><div><div class="mo">Cơ quan ban hành</div>'+e(v['Cơ quan ban hành'])+'</div><div><div class="mo">Ngày ban hành</div>'+ngay(v['Ngày ban hành'])+'</div><div><div class="mo">Hạn báo cáo</div>'+ngay(v['Hạn báo cáo'])+'</div><div><div class="mo">Trạng thái</div>'+e(v['Trạng thái văn bản'])+' · AI: '+e(v['Trạng thái phân tích AI'])+'</div></div>' +
+      '<p><b>Trích yếu:</b> '+e(v['Trích yếu'])+'</p>' + (v['Nội dung tóm tắt'] ? '<div class="yeuCau"><b>Tóm tắt (AI):</b>\n'+e(v['Nội dung tóm tắt'])+'</div>' : '') +
+      '<p class="mo">Đơn vị thực hiện: ' + d.donViNhan.map(function(x){ return e(x.ten); }).join(', ') + '</p>' +
+      '<div id="trangThaiAI">' + (kqAI && kqAI.ghiChu ? '<div class="canh"><b>Lưu ý từ AI:</b> '+e(kqAI.ghiChu)+'</div>' : '') + '</div>' +
+      '<div class="nhomNut"><button class="nut phu" onclick="taiTep(\''+e(v['Mã tệp văn bản gốc'])+'\')"><i data-lucide="download"></i>Tải văn bản gốc</button>' +
+      (d.quyenSua || laQL ? '<button class="nut cam" onclick="phanTichAI(\''+e(ma)+'\')"><i data-lucide="sparkles"></i>'+(v['Trạng thái phân tích AI']==='Đã phân tích'?'Phân tích lại bằng AI':'AI phân tích văn bản')+'</button>' : '') +
+      (d.quyenSua ? '<button class="nut phu" onclick="moSuaVanBan()"><i data-lucide="pencil"></i>Sửa thông tin</button>' : '') + '</div></div>';
+
+    h += '<div class="the"><h3><i data-lucide="list-tree"></i>Đề cương báo cáo (' + d.yeuCau.length + ' mục)</h3>' +
+      '<div class="mo" style="margin-bottom:8px">Đề cương do AI đề xuất cần lãnh đạo kiểm tra, chỉnh sửa và xác nhận trước khi giao thực hiện. Mỗi mục có trích dẫn nguyên văn từ văn bản gốc.</div><div id="deCuong"></div>' +
+      (laQL ? '<div class="nhomNut" style="margin-top:10px"><button class="nut phu" onclick="themMucDeCuong()"><i data-lucide="plus"></i>Thêm mục</button><button class="nut" onclick="luuDeCuong()"><i data-lucide="save"></i>Lưu đề cương</button><button class="nut luc" onclick="xacNhanDeCuong(\''+e(ma)+'\')"><i data-lucide="check"></i>Xác nhận đề cương</button></div>' : '') + '</div>';
+
+    h += '<div class="the"><h3><i data-lucide="clipboard-list"></i>Báo cáo theo văn bản</h3>' + (d.baoCao.length ? '<table class="bang"><thead><tr><th>Mã</th><th>Đơn vị</th><th>Tên báo cáo</th><th>Trạng thái</th></tr></thead><tbody>' + d.baoCao.map(function(b){
+      return '<tr><td data-nhan="Mã"><a onclick="di(\'report\',\''+e(b['Mã báo cáo'])+'\')">'+e(b['Mã báo cáo'])+'</a></td><td data-nhan="Đơn vị">'+e(b.tenDonVi)+'</td><td data-nhan="Tên">'+e(b['Tên báo cáo'])+'</td><td data-nhan="">'+huy(b['Trạng thái'])+'</td></tr>'; }).join('') + '</tbody></table>' : '<p class="mo">Chưa tạo báo cáo.</p>') +
+      '<div class="nhomNut" style="margin-top:10px"><button class="nut" onclick="moTaoBaoCao(\''+e(ma)+'\')"><i data-lucide="file-plus"></i>Tạo / đồng bộ báo cáo</button></div></div>';
+    $('trang').innerHTML = h; window.__VB = v; window.__DV_NHAN = d.donViNhan;
+    veDeCuong(laQL); icon();
+  }).catch(loiApi);
+}
+function veDeCuong(sua){
+  var h = DE_CUONG.map(function(y, i){
+    if (y.xoa) return '';
+    if (!sua) return '<div class="muc mo-rong"><div class="dauMuc"><b>'+e(y['Số thứ tự'])+' '+e(y['Tên nội dung yêu cầu'])+'</b><span class="mo">'+e(y['Trạng thái'])+'</span></div><div class="thanMuc"><div class="yeuCau">'+e(y['Nội dung yêu cầu nguyên văn'])+'</div>' +
+      (y['Dữ liệu cần cung cấp'] ? '<div class="mo"><b>Số liệu cần cung cấp:</b></div><div style="white-space:pre-wrap">'+e(y['Dữ liệu cần cung cấp'])+'</div>' : '') + '</div></div>';
+    return '<div class="muc"><div class="dauMuc" onclick="this.parentNode.classList.toggle(\'mo-rong\')"><span class="dauCham '+(y['Trạng thái']==='Đã xác nhận'?'xong':'')+'"></span><b>'+e(y['Số thứ tự'])+' '+e(y['Tên nội dung yêu cầu'])+'</b><span class="mo">'+e(y['Trạng thái']||'Mới')+(y['Trang nguồn']?' · tr.'+e(y['Trang nguồn']):'')+'</span></div><div class="thanMuc">' +
+      '<div class="hang"><div class="o"><label>Số thứ tự</label><input data-i="'+i+'" data-k="Số thứ tự" value="'+e(y['Số thứ tự'])+'"></div><div class="o"><label>Tên mục</label><input data-i="'+i+'" data-k="Tên nội dung yêu cầu" value="'+e(y['Tên nội dung yêu cầu'])+'"></div></div>' +
+      '<div class="o"><label>Yêu cầu nguyên văn trong văn bản</label><textarea data-i="'+i+'" data-k="Nội dung yêu cầu nguyên văn">'+e(y['Nội dung yêu cầu nguyên văn'])+'</textarea></div>' +
+      (y['Trích dẫn từ văn bản'] ? '<div class="mo" style="margin-bottom:8px">Trích dẫn: “'+e(y['Trích dẫn từ văn bản'])+'”</div>' : '') +
+      '<div class="o"><label>Số liệu / thông tin cần thu thập</label><textarea data-i="'+i+'" data-k="Dữ liệu cần cung cấp">'+e(y['Dữ liệu cần cung cấp'])+'</textarea></div>' +
+      '<div class="o"><label>Đề cương gợi ý (các ý cần viết)</label><textarea data-i="'+i+'" data-k="Đề cương gợi ý">'+e(y['Đề cương gợi ý'])+'</textarea></div>' +
+      '<div class="nhomNut"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-i="'+i+'" data-k="Bắt buộc thực hiện" '+(y['Bắt buộc thực hiện']===false?'':'checked')+' style="width:auto">Bắt buộc</label>' +
+      '<button class="nut do nho" onclick="DE_CUONG['+i+'].xoa=true;docDeCuong();veDeCuong(true);icon()"><i data-lucide="trash-2"></i>Bỏ mục</button></div></div></div>';
+  }).join('');
+  $('deCuong').innerHTML = h || '<p class="mo">Chưa có đề cương. Bấm “AI phân tích văn bản” hoặc “Thêm mục”.</p>';
+}
+function docDeCuong(){
+  document.querySelectorAll('#deCuong [data-i]').forEach(function(el){
+    var y = DE_CUONG[Number(el.getAttribute('data-i'))]; var k = el.getAttribute('data-k');
+    y[k] = el.type === 'checkbox' ? el.checked : el.value;
+  });
+}
+function themMucDeCuong(){ docDeCuong(); DE_CUONG.push({ 'Số thứ tự': String(DE_CUONG.length+1), 'Tên nội dung yêu cầu': 'Mục mới', 'Trạng thái':'Mới' }); veDeCuong(true); var m=document.querySelectorAll('#deCuong .muc'); m[m.length-1].classList.add('mo-rong'); icon(); }
+function luuDeCuong(){
+  docDeCuong();
+  var ds = DE_CUONG.map(function(y){ return { ma: y['Mã yêu cầu'], soThuTu: y['Số thứ tự'], ten: y['Tên nội dung yêu cầu'], noiDung: y['Nội dung yêu cầu nguyên văn'], duLieu: y['Dữ liệu cần cung cấp'], deCuong: y['Đề cương gợi ý'], batBuoc: y['Bắt buộc thực hiện'] !== false, xoa: !!y.xoa }; });
+  return api('saveRequirements', window.__VB['Mã văn bản'], ds).then(function(r){ DE_CUONG = r; veDeCuong(true); icon(); bao('Đã lưu đề cương.'); });
+}
+function xacNhanDeCuong(ma){
+  if (!confirm('Xác nhận đề cương này để phát hành báo cáo?')) return;
+  luuDeCuong().then(function(){ return api('confirmOutline', ma); }).then(function(){ bao('Đã xác nhận đề cương.'); veChiTietVanBan(ma); }).catch(loiApi);
+}
+function moSuaVanBan(){
+  var v = window.__VB;
+  layDonVi().then(function(dv){
+    var nhan = (window.__DV_NHAN||[]).map(function(x){ return x.ma; });
+    moHop('<h3>Sửa thông tin văn bản</h3><div class="hang"><div class="o"><label>Số văn bản</label><input id="svSo" value="'+e(v['Số văn bản'])+'"></div><div class="o"><label>Ngày ban hành</label><input type="date" id="svNgay" value="'+ngayInput(v['Ngày ban hành'])+'"></div></div>' +
+      '<div class="o"><label>Cơ quan ban hành</label><input id="svCQ" value="'+e(v['Cơ quan ban hành'])+'"></div><div class="o"><label>Trích yếu</label><textarea id="svTY">'+e(v['Trích yếu'])+'</textarea></div>' +
+      '<div class="o"><label>Tóm tắt</label><textarea id="svTT">'+e(v['Nội dung tóm tắt'])+'</textarea></div><div class="o"><label>Hạn báo cáo</label><input type="date" id="svHan" value="'+ngayInput(v['Hạn báo cáo'])+'"></div>' +
+      (USER.vaiTro==='ADMIN' ? '<div class="o"><label>Đơn vị thực hiện</label><div style="max-height:150px;overflow:auto;border:1px solid var(--vien);border-radius:8px;padding:8px">'+dv.map(function(d){ return '<label style="display:flex;gap:6px;font-weight:normal;color:inherit"><input type="checkbox" class="svDV" value="'+e(d.ma)+'" '+(nhan.indexOf(d.ma)>=0?'checked':'')+' style="width:auto">'+e(d.ten)+'</label>'; }).join('')+'</div></div>' : '') +
+      '<div class="nhomNut"><button class="nut" onclick="luuSuaVanBan()">Lưu</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+  });
+}
+function luuSuaVanBan(){
+  var dv = Array.prototype.map.call(document.querySelectorAll('.svDV:checked'), function(x){ return x.value; });
+  api('updateDocument', window.__VB['Mã văn bản'], { soVanBan: giaTri('svSo'), ngayBanHanh: giaTri('svNgay'), coQuan: giaTri('svCQ'), trichYeu: giaTri('svTY'), tomTat: giaTri('svTT'), hanBaoCao: giaTri('svHan'), donViNhan: dv })
+    .then(function(){ dongHop(); bao('Đã cập nhật.'); veChiTietVanBan(window.__VB['Mã văn bản']); }).catch(loiApi);
+}
+function moTaoBaoCao(maVB){
+  var v = window.__VB;
+  var chon = USER.vaiTro === 'ADMIN' ? '<div class="o"><label>Tạo cho các đơn vị</label>' + (window.__DV_NHAN||[]).map(function(d){ return '<label style="display:flex;gap:6px;font-weight:normal;color:inherit"><input type="checkbox" class="tbDV" value="'+e(d.ma)+'" checked style="width:auto">'+e(d.ten)+'</label>'; }).join('') + '</div>' : '<p class="mo">Báo cáo sẽ được tạo cho đơn vị của bạn. Nếu đã có, hệ thống chỉ bổ sung các mục mới của đề cương.</p>';
+  moHop('<h3>Tạo báo cáo từ văn bản</h3><div class="o"><label>Tên báo cáo</label><input id="tbTen" value="'+e('Báo cáo ' + (v['Trích yếu'] ? String(v['Trích yếu']).replace(/^v\/v\s*/i,'') : ''))+'"></div>' +
+    '<div class="hang"><div class="o"><label>Kỳ báo cáo</label><input id="tbKy" placeholder="VD: 6 tháng đầu năm 2026"></div><div class="o"><label>Hạn hoàn thành</label><input type="date" id="tbHan" value="'+ngayInput(v['Hạn báo cáo'])+'"></div></div>' + chon +
+    '<div class="nhomNut"><button class="nut" onclick="taoBaoCao(\''+e(maVB)+'\')">Tạo báo cáo</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+}
+function taoBaoCao(maVB){
+  var dv = Array.prototype.map.call(document.querySelectorAll('.tbDV:checked'), function(x){ return x.value; });
+  api('createReport', { maVanBan: maVB, donVi: dv, tenBaoCao: giaTri('tbTen'), kyBaoCao: giaTri('tbKy'), hanHoanThanh: giaTri('tbHan') }).then(function(kq){
+    dongHop(); bao(kq.map(function(k){ return k.donVi + ': ' + (k.taoMoi ? 'tạo mới ' + k.maBaoCao : 'thêm ' + k.themMuc + ' mục'); }).join('; '));
+    if (kq.length === 1) di('report', kq[0].maBaoCao); else veChiTietVanBan(maVB);
+  }).catch(loiApi);
+}
+
+/* ================== BÁO CÁO ================== */
+function veBaoCao(loc){
+  loc = loc || {};
+  $('trang').innerHTML = '<div class="the"><div class="nhomNut" style="margin-bottom:12px"><input class="ip" id="timBC" placeholder="Tìm mã, tên, đơn vị..." style="max-width:260px" onkeydown="if(event.key===\'Enter\')taiDsBaoCao()">' +
+    '<select class="ip" id="locTT" style="max-width:180px" onchange="taiDsBaoCao()"><option value="">Tất cả trạng thái</option>' + Object.keys(TT).map(function(k){ return '<option value="'+k+'" '+(loc.trangThai===k?'selected':'')+'>'+TT[k]+'</option>'; }).join('') + '</select>' +
+    '<button class="nut phu" onclick="taiDsBaoCao()"><i data-lucide="search"></i>Lọc</button></div><div id="dsBC" class="mo">Đang tải...</div></div>';
+  icon(); taiDsBaoCao();
+}
+function bangBaoCao(ds){
+  if (!ds.length) return '<p class="mo">Không có báo cáo.</p>';
+  return '<table class="bang"><thead><tr><th>Mã</th><th>Tên báo cáo</th><th>Đơn vị</th><th>Văn bản</th><th>Tiến độ</th><th>Hạn</th><th>Trạng thái</th></tr></thead><tbody>' + ds.map(function(b){
+    return '<tr><td data-nhan="Mã"><a onclick="di(\'report\',\''+e(b['Mã báo cáo'])+'\')">'+e(b['Mã báo cáo'])+'</a></td><td data-nhan="Tên">'+e(b['Tên báo cáo'])+'</td><td data-nhan="Đơn vị">'+e(b.tenDonVi)+'</td><td data-nhan="Văn bản">'+e(b.soVanBan)+'</td><td data-nhan="Tiến độ">'+b.tienDo[0]+'/'+b.tienDo[1]+' mục</td><td data-nhan="Hạn">'+ngay(b['Hạn hoàn thành'])+'</td><td data-nhan="">'+huy(b['Trạng thái'], b.quaHan)+'</td></tr>';
+  }).join('') + '</tbody></table>';
+}
+function taiDsBaoCao(){ api('getReports', { q: giaTri('timBC'), trangThai: giaTri('locTT') }).then(function(ds){ $('dsBC').innerHTML = bangBaoCao(ds); }).catch(loiApi); }
+function veDuyet(){
+  $('trang').innerHTML = '<div class="the"><h3><i data-lucide="badge-check"></i>Báo cáo chờ duyệt</h3><div id="dsBC">Đang tải...</div></div>'; icon();
+  api('getReports', { choDuyet: true }).then(function(ds){ $('dsBC').innerHTML = bangBaoCao(ds); }).catch(loiApi);
+}
+
+var BC = null;
+function veChiTietBaoCao(ma){
+  api('getReportDetail', ma).then(function(d){
+    BC = d; var b = d.baoCao, q = d.quyen;
+    $('tieuDeTrang').textContent = b['Mã báo cáo'] + ' · ' + d.tenTrangThai;
+    var h = '<div class="nhomNut" style="margin-bottom:12px"><button class="nut phu nho" onclick="di(\'reports\')"><i data-lucide="arrow-left"></i>Danh sách</button><span id="trangThaiLuu" class="mo"></span></div>';
+    h += '<div class="soan"><div class="dinh">';
+    // Khu vực 1: thông tin
+    h += '<div class="the"><h3><i data-lucide="info"></i>Thông tin</h3><div style="margin-bottom:8px">'+huy(b['Trạng thái'])+'</div><b>'+e(b['Tên báo cáo'])+'</b><div class="mo">'+e(b['Kỳ báo cáo'])+'</div>' +
+      '<p class="mo">Đơn vị: '+e(d.tenDonVi)+'<br>Người lập: '+e(d.tenNguoiLap)+'<br>Lãnh đạo phụ trách: '+e(d.tenLanhDao)+'<br>Hạn: '+ngay(b['Hạn hoàn thành'])+'<br>Phiên bản: '+e(b['Phiên bản hiện tại'])+'</p>' +
+      '<p class="mo">Văn bản: <a onclick="di(\'document\',\''+e(d.vanBan['Mã văn bản'])+'\')">'+e(d.vanBan['Số văn bản']||d.vanBan['Mã văn bản'])+'</a><br>'+e(d.vanBan['Trích yếu'])+'</p>' +
+      (d.vanBan['Mã tệp văn bản gốc'] ? '<button class="nut phu nho" onclick="taiTep(\''+e(d.vanBan['Mã tệp văn bản gốc'])+'\')"><i data-lucide="download"></i>Văn bản gốc</button>' : '') + '</div>';
+    // Khu vực 3: thao tác
+    h += '<div class="the"><h3><i data-lucide="zap"></i>Thao tác</h3><div class="nhomNut">' +
+      (BC.muc.some(function(m){ return m.duocSua; }) ? '<button class="nut" onclick="luuBaoCao()"><i data-lucide="save"></i>Lưu</button>' : '') +
+      (BC.muc.some(function(m){ return m.duocSua; }) ? '<button class="nut phu" onclick="chuanHoa(\'trinh_bay\')"><i data-lucide="wand-sparkles"></i>Chuẩn hóa trình bày</button><button class="nut phu" onclick="chuanHoa(\'van_phong\')"><i data-lucide="sparkles"></i>AI chuẩn hóa văn phong</button>' : '') +
+      '<button class="nut phu" onclick="kiemTraBC(false)"><i data-lucide="list-checks"></i>Kiểm tra thiếu</button>' +
+      '<button class="nut phu" onclick="kiemTraBC(true)"><i data-lucide="sparkles"></i>AI kiểm tra</button>' +
+      (q.gui ? '<button class="nut cam" onclick="guiDuyet()"><i data-lucide="send"></i>Gửi lãnh đạo duyệt</button>' : '') +
+      (q.yeuCauSua ? '<button class="nut do" onclick="yeuCauSua()"><i data-lucide="undo-2"></i>Yêu cầu chỉnh sửa</button>' : '') +
+      (q.duyet ? '<button class="nut luc" onclick="pheDuyet()"><i data-lucide="badge-check"></i>Phê duyệt</button>' : '') +
+      (q.moLai ? '<button class="nut phu" onclick="moLai()"><i data-lucide="lock-open"></i>Mở lại</button>' : '') +
+      '<button class="nut phu" onclick="xuatWord(\'DRAFT\')"><i data-lucide="file-down"></i>Xuất Word dự thảo</button>' +
+      (q.xuatChinhThuc ? '<button class="nut" onclick="xuatWord(\'FINAL\')"><i data-lucide="file-check"></i>Xuất Word chính thức</button>' : '') +
+      (q.giaoViec ? '<button class="nut phu" onclick="moGiaoViec()"><i data-lucide="user-plus"></i>Giao nhiệm vụ</button>' : '') +
+      (q.themMuc ? '<button class="nut phu" onclick="themMucBC()"><i data-lucide="plus"></i>Thêm mục</button>' : '') +
+      (q.huy ? '<button class="nut phu" onclick="huyBC()"><i data-lucide="x"></i>Hủy báo cáo</button>' : '') +
+      '</div><div id="ketQuaKT" style="margin-top:10px"></div></div>';
+    // Nhiệm vụ + lịch sử
+    h += '<div class="the"><h3><i data-lucide="users"></i>Phân công</h3>' + (d.nhiemVu.length ? d.nhiemVu.map(function(g){ return '<div style="margin-bottom:6px"><b>'+e(g.tenNguoiDuocGiao)+'</b> <span class="mo">'+e(g['Trạng thái'])+' · hạn '+ngay(g['Thời hạn'])+'</span><div class="mo">'+e(g['Nội dung nhiệm vụ'])+'</div></div>'; }).join('') : '<p class="mo">Chưa giao nhiệm vụ.</p>') + '</div>';
+    h += '<div class="the"><h3><i data-lucide="history"></i>Lịch sử duyệt</h3>' + (d.lichSuDuyet.length ? d.lichSuDuyet.slice().reverse().map(function(x){ return '<div style="margin-bottom:8px"><b>'+e(x['Hành động'])+'</b> · '+e(x.tenNguoiDuyet)+'<div class="mo">'+ngay(x['Ngày thực hiện'])+'</div>'+(x['Ý kiến xử lý']?'<div style="white-space:pre-wrap">'+e(x['Ý kiến xử lý'])+'</div>':'')+'</div>'; }).join('') : '<p class="mo">Chưa có.</p>') +
+      (d.phienBan.length ? '<h3 style="margin-top:12px"><i data-lucide="files"></i>Phiên bản Word</h3>' + d.phienBan.slice().reverse().map(function(p){ return '<div style="margin-bottom:6px">'+(p['Mã tệp Word'] ? '<a onclick="taiTep(\''+e(p['Mã tệp Word'])+'\')">'+e(p['Loại phiên bản'])+' v'+e(p['Số phiên bản'])+'</a>' : e(p['Loại phiên bản'])+' v'+e(p['Số phiên bản']))+' <span class="mo">'+ngay(p['Thời điểm tạo'])+' · '+e(p.tenNguoiTao)+'</span></div>'; }).join('') : '') + '</div>';
+    h += '</div><div>';
+    // Khu vực 2: nội dung theo mục
+    h += BC.muc.map(function(m, i){
+      var ro = !m.duocSua ? 'readonly' : '';
+      var coND = String(m['Nội dung báo cáo']||'').trim();
+      return '<div class="muc '+(i===0?'mo-rong':'')+'" id="muc'+i+'"><div class="dauMuc" onclick="this.parentNode.classList.toggle(\'mo-rong\')"><span class="dauCham '+(coND?'xong':'')+'"></span><b>'+e(m['Tiêu đề mục'])+'</b>'+
+        (m.nguoiPhuTrach.length ? '<span class="mo">'+e(m.nguoiPhuTrach.join(', '))+'</span>' : '')+(m.duocSua?'':'<i data-lucide="lock" style="width:14px"></i>')+'</div><div class="thanMuc">' +
+        (m.yeuCau.noiDung ? '<div class="yeuCau"><b>Yêu cầu của văn bản'+(m.yeuCau.trang?' (tr.'+e(m.yeuCau.trang)+')':'')+':</b>\n'+e(m.yeuCau.noiDung)+(m.yeuCau.deCuong?'\n\n<b>Gợi ý các ý cần viết:</b>\n'+e(m.yeuCau.deCuong):'')+'</div>' : '') +
+        (m.yeuCau.duLieu ? '<div class="canh"><b>Số liệu cần cung cấp:</b>\n<span style="white-space:pre-wrap">'+e(m.yeuCau.duLieu)+'</span></div>' : '') +
+        '<div class="hang"><div class="o"><label>Số liệu chính</label><input data-m="'+i+'" data-k="soLieu" value="'+e(m['Số liệu'])+'" '+ro+'></div><div class="o"><label>Đơn vị tính</label><input data-m="'+i+'" data-k="donViTinh" value="'+e(m['Đơn vị tính'])+'" '+ro+'></div><div class="o"><label>Nguồn số liệu</label><input data-m="'+i+'" data-k="nguon" value="'+e(m['Nguồn số liệu'])+'" '+ro+' placeholder="VD: Hệ thống BCCP tháng 6"></div></div>' +
+        '<div class="o"><label>Nội dung báo cáo</label><textarea rows="8" data-m="'+i+'" data-k="noiDung" '+ro+'>'+e(m['Nội dung báo cáo'])+'</textarea></div>' +
+        '<div class="mo">Cập nhật: '+e(m.tenNguoiCapNhat)+' '+ngay(m['Ngày cập nhật'])+' · lần sửa '+e(m['Phiên bản']||0)+'</div>' +
+        (m.duocSua ? '<div class="nhomNut" style="margin-top:8px">' +
+          ['viet:Gợi ý viết','bien_tap:Biên tập','chuan_hoa:Chuẩn hóa văn phong','rut_gon:Rút gọn','mo_rong:Mở rộng','doi_chieu:Đối chiếu yêu cầu'].map(function(x){ var p=x.split(':'); return '<button class="nut phu nho" onclick="aiViet('+i+',\''+p[0]+'\')"><i data-lucide="sparkles"></i>'+p[1]+'</button>'; }).join('') + '</div>' : '') +
+        '<div id="ai'+i+'"></div>' +
+        '<div style="margin-top:10px"><b class="mo">Minh chứng:</b> ' + (m.minhChung.length ? m.minhChung.map(function(f){ return '<a onclick="taiTep(\''+e(f['Mã tệp trên Drive'])+'\')">'+e(f['Tên tệp'])+'</a>'; }).join(' · ') : '<span class="mo">chưa có</span>') +
+        (m.duocSua ? ' <label class="nut phu nho" style="margin-left:6px"><i data-lucide="paperclip"></i>Tải minh chứng<input type="file" class="an" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png" onchange="taiMinhChung('+i+',this)"></label>' : '') + '</div>' +
+        '</div></div>';
+    }).join('');
+    h += '</div></div>';
+    $('trang').innerHTML = h; icon();
+    document.querySelectorAll('[data-m]').forEach(function(el){ el.addEventListener('input', function(){ window.__chuaLuu = true; $('trangThaiLuu').textContent = 'Có thay đổi chưa lưu...'; }); });
+    if (hen) clearInterval(hen);
+    hen = setInterval(function(){ if (window.__chuaLuu && TRANG_HIEN_TAI === 'report') luuBaoCao(true); }, 30000);
+  }).catch(loiApi);
+}
+function docMuc(){
+  var ds = {};
+  document.querySelectorAll('[data-m]').forEach(function(el){
+    if (el.readOnly) return;
+    var i = el.getAttribute('data-m'); ds[i] = ds[i] || { ma: BC.muc[i]['Mã nội dung'] }; ds[i][el.getAttribute('data-k')] = el.value;
+  });
+  return Object.keys(ds).map(function(k){ return ds[k]; });
+}
+function luuBaoCao(tuDong){
+  var items = docMuc();
+  if (!items.length) return Promise.resolve();
+  window.__chuaLuu = false;
+  if ($('trangThaiLuu')) $('trangThaiLuu').textContent = 'Đang lưu...';
+  return api('saveReportContent', BC.baoCao['Mã báo cáo'], items).then(function(r){
+    if ($('trangThaiLuu')) $('trangThaiLuu').textContent = (tuDong ? 'Tự động lưu nháp lúc ' : 'Đã lưu lúc ') + ngay(r.luc).split(' ').pop();
+    if (!tuDong) bao('Đã lưu ' + r.soMuc + ' mục thay đổi.');
+  }).catch(function(err){ window.__chuaLuu = true; loiApi(err); });
+}
+function aiViet(i, cheDo){
+  var o = $('ai'+i); o.innerHTML = '<div class="ai">AI đang soạn gợi ý...</div>';
+  var nd = document.querySelector('[data-m="'+i+'"][data-k="noiDung"]').value;
+  var sl = ['soLieu','donViTinh','nguon'].map(function(k){ return document.querySelector('[data-m="'+i+'"][data-k="'+k+'"]').value; });
+  api('suggestContent', BC.muc[i]['Mã nội dung'], cheDo, nd, 'Số liệu: ' + sl[0] + ' ' + sl[1] + (sl[2] ? ' (nguồn: ' + sl[2] + ')' : '')).then(function(r){
+    window['__goiY'+i] = r.goiY;
+    o.innerHTML = '<div class="ai"><span class="nhan">✦ NỘI DUNG DO AI GỢI Ý - cần kiểm tra trước khi dùng</span>' + e(r.goiY) + '</div>' +
+      (cheDo !== 'doi_chieu' ? '<div class="nhomNut" style="margin-top:6px"><button class="nut nho" onclick="chenGoiY('+i+',false)">Thay nội dung bằng gợi ý</button><button class="nut phu nho" onclick="chenGoiY('+i+',true)">Chèn vào cuối</button><button class="nut phu nho" onclick="$(\'ai'+i+'\').innerHTML=\'\'">Bỏ qua</button></div>' : '');
+  }).catch(function(err){ o.innerHTML = ''; loiApi(err); });
+}
+function chenGoiY(i, cuoi){
+  var ta = document.querySelector('[data-m="'+i+'"][data-k="noiDung"]');
+  ta.value = cuoi && ta.value ? ta.value + '\n' + window['__goiY'+i] : window['__goiY'+i];
+  window.__chuaLuu = true; $('ai'+i).innerHTML = '<div class="mo">Đã chèn gợi ý AI. Hãy rà soát, điền chỗ [cần bổ sung ...] rồi bấm Lưu.</div>';
+}
+function taiMinhChung(i, input){
+  docTep(input).then(function(f){ if (!f) return; var mt = prompt('Mô tả minh chứng (tùy chọn):') || '';
+    return api('uploadEvidence', BC.baoCao['Mã báo cáo'], BC.muc[i]['Mã nội dung'], f, mt).then(function(){ bao('Đã tải minh chứng.'); return luuBaoCao(true); }).then(function(){ veChiTietBaoCao(BC.baoCao['Mã báo cáo']); });
+  }).catch(loiApi);
+}
+function kiemTraBC(dungAI){
+  var o = $('ketQuaKT'); o.innerHTML = '<div class="mo">' + (dungAI ? 'AI đang kiểm tra...' : 'Đang kiểm tra...') + '</div>';
+  luuBaoCao(true).then(function(){ return api('checkReport', BC.baoCao['Mã báo cáo'], dungAI); }).then(function(r){
+    o.innerHTML = (r.canhBao.length ? r.canhBao.map(function(c){ return '<div class="'+(c.muc_do==='Cao'?'loi':'canh')+'"><b>'+e(c.muc)+'</b> ('+e(c.muc_do)+(c.ai?', AI':'')+'): '+e(c.noi_dung)+'</div>'; }).join('') : '<div class="tot">Không phát hiện thiếu sót.</div>') + (r.nhanXet ? '<div class="ai"><span class="nhan">✦ Nhận xét của AI</span>'+e(r.nhanXet)+'</div>' : '');
+  }).catch(function(err){ o.innerHTML=''; loiApi(err); });
+}
+function guiDuyet(){
+  luuBaoCao(true).then(function(){
+    var gc = prompt('Ghi chú gửi lãnh đạo (tùy chọn):'); if (gc === null) return;
+    return api('submitReport', BC.baoCao['Mã báo cáo'], gc).then(function(){ bao('Đã gửi lãnh đạo duyệt.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); });
+  }).catch(loiApi);
+}
+function yeuCauSua(){
+  moHop('<h3>Yêu cầu chỉnh sửa</h3><div class="o"><label>Nội dung cần bổ sung / chỉnh sửa</label><textarea id="ykSua" rows="6"></textarea></div><div class="nhomNut"><button class="nut do" onclick="api(\'requestRevision\',BC.baoCao[\'Mã báo cáo\'],giaTri(\'ykSua\')).then(function(){dongHop();bao(\'Đã gửi yêu cầu chỉnh sửa.\');veChiTietBaoCao(BC.baoCao[\'Mã báo cáo\'])}).catch(loiApi)">Gửi yêu cầu</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+}
+function pheDuyet(){
+  moHop('<h3>Phê duyệt báo cáo</h3><p>Nội dung báo cáo sẽ được khóa sau khi phê duyệt. Muốn sửa phải mở lại theo quy trình.</p><div class="o"><label>Ý kiến (tùy chọn)</label><textarea id="ykDuyet" rows="3"></textarea></div><div class="nhomNut"><button class="nut luc" onclick="api(\'approveReport\',BC.baoCao[\'Mã báo cáo\'],giaTri(\'ykDuyet\')).then(function(){dongHop();bao(\'Đã phê duyệt.\');veChiTietBaoCao(BC.baoCao[\'Mã báo cáo\'])}).catch(loiApi)">Phê duyệt</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+}
+function moLai(){
+  var ld = prompt('Lý do mở lại báo cáo:'); if (!ld) return;
+  api('reopenReport', BC.baoCao['Mã báo cáo'], ld).then(function(){ bao('Đã mở lại báo cáo.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi);
+}
+function huyBC(){
+  var ld = prompt('Lý do hủy báo cáo:'); if (!ld) return;
+  api('cancelReport', BC.baoCao['Mã báo cáo'], ld).then(function(){ bao('Đã hủy báo cáo.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi);
+}
+function themMucBC(){
+  var t = prompt('Tiêu đề mục mới:'); if (!t) return;
+  luuBaoCao(true).then(function(){ return api('addSection', BC.baoCao['Mã báo cáo'], t); }).then(function(){ veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi);
+}
+/* ---- Xuất Word theo thể thức Nghị định 30/2020/NĐ-CP ---- */
+var XUAT = null;
+function xuatWord(loai){
+  luuBaoCao(true).then(function(){ return api('getExportInfo', BC.baoCao['Mã báo cáo']); }).then(function(r){
+    var t = r.tuyChon; XUAT = { loai: loai };
+    var qh = ['', 'TM.', 'KT.', 'Q.', 'TL.', 'TUQ.'];
+    moHop('<h3>' + (loai === 'FINAL' ? 'Xuất Word chính thức' : 'Xuất Word dự thảo') + ' - thể thức NĐ 30/2020/NĐ-CP</h3>' +
+      '<div id="xwCanhBao">' + veCanhBaoTT(r.canhBao) + '</div>' +
+      '<div class="hang"><div class="o"><label>Cơ quan chủ quản (ô 1, dòng trên)</label><input id="xwCQCQ" value="'+e(t.coQuanChuQuan)+'"></div><div class="o"><label>Cơ quan ban hành</label><input id="xwCQBH" value="'+e(t.coQuanBanHanh)+'"></div></div>' +
+      '<div class="hang"><div class="o"><label>Số (để trống cho văn thư cấp số)</label><input id="xwSo" value="'+e(t.so)+'" inputmode="numeric"></div><div class="o"><label>Ký hiệu</label><input id="xwKH" value="'+e(t.kyHieu)+'"></div>' +
+      '<div class="o"><label>Địa danh</label><input id="xwDD" value="'+e(t.diaDanh)+'"></div><div class="o"><label>Ngày ký (để trống nếu chưa ký)</label><input type="date" id="xwNgay" value="'+e(t.ngayKy)+'"></div></div>' +
+      '<div class="o"><label>Trích yếu (dòng dưới chữ BÁO CÁO)</label><input id="xwTY" value="'+e(t.trichYeu)+'"></div>' +
+      '<div class="o"><label>Câu căn cứ / mở đầu</label><textarea id="xwCC" rows="2">'+e(t.canCu)+'</textarea></div>' +
+      '<div class="hang"><div class="o"><label>Quyền hạn ký</label><select id="xwQH">' + qh.map(function(x){ return '<option value="'+x+'" '+(x===t.quyenHan?'selected':'')+'>'+(x||'(Ký trực tiếp)')+'</option>'; }).join('') + '</select></div>' +
+      '<div class="o"><label>Chức vụ người đứng đầu (sau TM./KT./...)</label><input id="xwCVT" value="'+e(t.chucVuCapTren)+'" placeholder="VD: GIÁM ĐỐC"></div></div>' +
+      '<div class="hang"><div class="o"><label>Chức vụ người ký</label><input id="xwCV" value="'+e(t.chucVu)+'"></div><div class="o"><label>Họ tên người ký (không ghi học hàm, học vị)</label><input id="xwNK" value="'+e(t.nguoiKy)+'"></div></div>' +
+      '<div class="o"><label>Nơi nhận (mỗi dòng một nơi, dòng cuối "- Lưu: VT, ...")</label><textarea id="xwNN" rows="4">'+e((t.noiNhan||[]).join('\n'))+'</textarea></div>' +
+      '<div class="hang"><div class="o"><label>Lề trên (20-25 mm)</label><input type="number" id="xwLT" value="'+e(t.leTren)+'"></div><div class="o"><label>Lề dưới (20-25 mm)</label><input type="number" id="xwLD" value="'+e(t.leDuoi)+'"></div>' +
+      '<div class="o"><label>Lề trái (30-35 mm)</label><input type="number" id="xwLTr" value="'+e(t.leTrai)+'"></div><div class="o"><label>Lề phải (15-20 mm)</label><input type="number" id="xwLP" value="'+e(t.lePhai)+'"></div></div>' +
+      '<div class="o" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="xwCH" checked style="width:auto"><label for="xwCH" style="margin:0">Tự chuẩn hóa trình bày nội dung khi xuất (Unicode, khoảng trắng, dấu câu, gạch đầu dòng)</label></div>' +
+      '<p class="mo">Khổ A4, Times New Roman, quốc hiệu, tiêu ngữ, đánh số mục (I, II / 1, 2), số trang từ trang 2 được hệ thống tự trình bày theo NĐ 30.</p>' +
+      '<div class="nhomNut"><button class="nut" onclick="xuatWordThucHien()"><i data-lucide="file-down"></i>Xuất Word</button><button class="nut phu" onclick="kiemTraTheThuc()"><i data-lucide="list-checks"></i>Kiểm tra thể thức</button><button class="nut phu" onclick="dongHop()">Đóng</button></div>');
+  }).catch(loiApi);
+}
+function tuyChonXuat(){
+  return { coQuanChuQuan: giaTri('xwCQCQ'), coQuanBanHanh: giaTri('xwCQBH'), so: giaTri('xwSo').trim(), kyHieu: giaTri('xwKH').trim(), diaDanh: giaTri('xwDD'), ngayKy: giaTri('xwNgay'),
+    trichYeu: giaTri('xwTY'), canCu: giaTri('xwCC'), quyenHan: giaTri('xwQH'), chucVuCapTren: giaTri('xwCVT'), chucVu: giaTri('xwCV'), nguoiKy: giaTri('xwNK'),
+    noiNhan: giaTri('xwNN').split('\n'), leTren: giaTri('xwLT'), leDuoi: giaTri('xwLD'), leTrai: giaTri('xwLTr'), lePhai: giaTri('xwLP'), chuanHoaTrinhBay: $('xwCH').checked };
+}
+function veCanhBaoTT(ds){
+  if (!ds || !ds.length) return '<div class="tot">Thể thức hợp lệ theo NĐ 30/2020/NĐ-CP.</div>';
+  return ds.map(function(c){ return '<div class="'+(c.muc_do==='Cao'?'loi':'canh')+'" style="padding:6px 10px;margin-bottom:6px">'+e(c.noi_dung)+'</div>'; }).join('');
+}
+function kiemTraTheThuc(){ api('checkFormat', BC.baoCao['Mã báo cáo'], tuyChonXuat()).then(function(ds){ $('xwCanhBao').innerHTML = veCanhBaoTT(ds); }).catch(loiApi); }
+function xuatWordThucHien(){
+  var tc = tuyChonXuat(); bao('Đang tạo tệp Word...');
+  api('generateWord', BC.baoCao['Mã báo cáo'], XUAT.loai, tc).then(function(f){
+    dongHop(); luuXuong(f.ten, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', f.base64);
+    bao('Đã xuất ' + f.ten); veChiTietBaoCao(BC.baoCao['Mã báo cáo']);
+  }).catch(loiApi);
+}
+
+/* ---- Chuẩn hóa nội dung (trình bày / văn phong hành chính bằng AI) ---- */
+var DE_XUAT_CH = [];
+function chuanHoa(cheDo){
+  var hienTai = docMuc().filter(function(x){ return x.noiDung !== undefined; }).map(function(x){ return { ma: x.ma, noiDung: x.noiDung }; });
+  if (cheDo === 'van_phong') bao('AI đang chuẩn hóa văn phong hành chính...');
+  api('standardizeReport', BC.baoCao['Mã báo cáo'], cheDo, hienTai).then(function(ds){
+    DE_XUAT_CH = ds.filter(function(x){ return x.thayDoi; });
+    if (!DE_XUAT_CH.length) return bao('Nội dung đã chuẩn, không có gì cần sửa.');
+    moHop('<h3>' + (cheDo === 'van_phong' ? 'Đề xuất chuẩn hóa văn phong hành chính (AI)' : 'Đề xuất chuẩn hóa trình bày') + '</h3>' +
+      '<p class="mo">Chọn các mục muốn áp dụng. Nội dung chỉ thay trong khung soạn thảo, bạn kiểm tra rồi bấm Lưu (hoặc hệ thống tự lưu nháp sau 30 giây).</p>' +
+      DE_XUAT_CH.map(function(x, i){
+        var canhBao = x.soLieuOk ? '' : '<div class="loi" style="padding:6px">Số liệu có thay đổi' + (x.soLieuThieu.length ? ', mất: ' + e(x.soLieuThieu.join(', ')) : '') + (x.soLieuThem.length ? ', thêm: ' + e(x.soLieuThem.join(', ')) : '') + '. Kiểm tra kỹ trước khi áp dụng.</div>';
+        return '<div class="the" style="padding:10px"><label style="display:flex;gap:8px;align-items:center;font-weight:bold"><input type="checkbox" class="chCH" value="'+i+'" '+(x.soLieuOk?'checked':'')+' style="width:auto">'+e(x.tieuDe)+'</label>' + canhBao +
+          '<div class="hang"><div><div class="mo">Hiện tại</div><div style="white-space:pre-wrap;font-size:13px;background:#fafafa;padding:8px;border-radius:6px">'+e(x.cu)+'</div></div>' +
+          '<div><div class="mo">Sau chuẩn hóa' + (x.ai ? ' (AI gợi ý)' : '') + '</div><div style="white-space:pre-wrap;font-size:13px;background:#f3f0ff;padding:8px;border-radius:6px">'+e(x.moi)+'</div></div></div></div>';
+      }).join('') +
+      '<div class="nhomNut"><button class="nut" onclick="apDungChuanHoa()">Áp dụng mục đã chọn</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+  }).catch(loiApi);
+}
+function apDungChuanHoa(){
+  var n = 0;
+  document.querySelectorAll('.chCH:checked').forEach(function(c){
+    var x = DE_XUAT_CH[Number(c.value)];
+    var i = BC.muc.findIndex(function(m){ return m['Mã nội dung'] === x.ma; });
+    var ta = document.querySelector('[data-m="'+i+'"][data-k="noiDung"]');
+    if (ta && !ta.readOnly) { ta.value = x.moi; n++; }
+  });
+  dongHop();
+  if (n) { window.__chuaLuu = true; $('trangThaiLuu').textContent = 'Đã áp dụng chuẩn hóa ' + n + ' mục, chưa lưu (tự lưu nháp sau 30 giây).'; }
+}
+function moGiaoViec(){
+  api('getUnitUsers', BC.baoCao['Mã đơn vị']).then(function(ds){
+    moHop('<h3>Giao nhiệm vụ</h3><div class="o"><label>Người phụ trách</label><select id="gvNguoi">' + ds.map(function(n){ return '<option value="'+e(n.ma)+'">'+e(n.hoTen)+' - '+e(n.chucVu||VT[n.vaiTro])+'</option>'; }).join('') + '</select></div>' +
+      '<div class="o"><label>Các mục được giao (bỏ trống = toàn bộ báo cáo)</label><div style="max-height:200px;overflow:auto;border:1px solid var(--vien);border-radius:8px;padding:8px">' +
+      BC.muc.filter(function(m){ return m['Mã yêu cầu']; }).map(function(m){ return '<label style="display:flex;gap:6px;font-weight:normal;color:inherit"><input type="checkbox" class="gvMuc" value="'+e(m['Mã yêu cầu'])+'" style="width:auto">'+e(m['Tiêu đề mục'])+'</label>'; }).join('') + '</div></div>' +
+      '<div class="o"><label>Nội dung nhiệm vụ</label><textarea id="gvND" rows="3"></textarea></div>' +
+      '<div class="hang"><div class="o"><label>Thời hạn</label><input type="date" id="gvHan" value="'+ngayInput(BC.baoCao['Hạn hoàn thành'])+'"></div><div class="o"><label>Mức độ ưu tiên</label><select id="gvUT"><option>Bình thường</option><option>Cao</option><option>Khẩn</option></select></div></div>' +
+      '<div class="nhomNut"><button class="nut" onclick="giaoViec()">Giao việc</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+  }).catch(loiApi);
+}
+function giaoViec(){
+  var muc = Array.prototype.map.call(document.querySelectorAll('.gvMuc:checked'), function(x){ return x.value; });
+  api('assignTask', { maBaoCao: BC.baoCao['Mã báo cáo'], maNguoi: giaTri('gvNguoi'), maYeuCau: muc, noiDung: giaTri('gvND'), han: giaTri('gvHan'), uuTien: giaTri('gvUT') })
+    .then(function(r){ dongHop(); bao('Đã giao ' + r.soNhiemVu + ' nhiệm vụ.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi);
+}
+
+/* ================== NHIỆM VỤ ================== */
+function veNhiemVu(){
+  api('getTasks').then(function(ds){
+    $('trang').innerHTML = '<div class="the"><h3><i data-lucide="list-checks"></i>Nhiệm vụ</h3>' + (ds.length ? '<table class="bang"><thead><tr><th>Mã</th><th>Báo cáo</th><th>Mục</th><th>Người thực hiện</th><th>Hạn</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + ds.map(function(g){
+      return '<tr><td data-nhan="Mã">'+e(g['Mã nhiệm vụ'])+'</td><td data-nhan="Báo cáo"><a onclick="di(\'report\',\''+e(g['Mã báo cáo'])+'\')">'+e(g.tenBaoCao||g['Mã báo cáo'])+'</a></td><td data-nhan="Mục">'+e(g.tenMuc)+'<div class="mo">'+e(g['Nội dung nhiệm vụ'])+'</div></td><td data-nhan="Người thực hiện">'+e(g.tenNguoiDuocGiao)+'</td><td data-nhan="Hạn">'+ngay(g['Thời hạn'])+' · '+e(g['Mức độ ưu tiên'])+'</td><td data-nhan="Trạng thái">'+e(g['Trạng thái'])+'</td><td data-nhan="">' +
+        (g['Trạng thái'] !== 'Đã hoàn thành' && g.cuaToi ? '<button class="nut luc nho" onclick="capNhatNV(\''+e(g['Mã nhiệm vụ'])+'\',\'Đã hoàn thành\')">Hoàn thành</button>' : '') +
+        (!g.cuaToi && USER.vaiTro !== 'NHAN_VIEN' && g['Trạng thái'] !== 'Đã hoàn thành' ? ' <button class="nut phu nho" onclick="capNhatNV(\''+e(g['Mã nhiệm vụ'])+'\',\'Đã hủy\')">Hủy</button>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table>' : '<p class="mo">Chưa có nhiệm vụ.</p>') + '</div>'; icon();
+  }).catch(loiApi);
+}
+function capNhatNV(ma, tt){ api('updateTaskStatus', ma, tt).then(function(){ bao('Đã cập nhật.'); veNhiemVu(); }).catch(loiApi); }
+
+/* ================== NHÂN SỰ ================== */
+var NS = [];
+function veNhanSu(){
+  api('getUsers').then(function(ds){
+    NS = ds;
+    $('trang').innerHTML = '<div class="the"><div class="nhomNut" style="margin-bottom:12px"><button class="nut" onclick="moSuaNguoi()"><i data-lucide="user-plus"></i>Thêm tài khoản</button></div>' +
+      '<table class="bang"><thead><tr><th>Mã</th><th>Họ và tên</th><th>Đăng nhập</th><th>Đơn vị / Bộ phận</th><th>Chức vụ</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + ds.map(function(n, i){
+        return '<tr><td data-nhan="Mã">'+e(n.ma)+'</td><td data-nhan="Họ tên"><b>'+e(n.hoTen)+'</b></td><td data-nhan="Đăng nhập">'+e(n.tenDangNhap)+'</td><td data-nhan="Đơn vị">'+e(n.tenDonVi)+'<div class="mo">'+e(n.boPhan)+'</div></td><td data-nhan="Chức vụ">'+e(n.chucVu)+'</td><td data-nhan="Vai trò">'+e(VT[n.vaiTro]||n.vaiTro)+'</td><td data-nhan="Trạng thái">'+e(n.trangThai)+'</td><td data-nhan=""><div class="nhomNut">' +
+          '<button class="nut phu nho" onclick="moSuaNguoi('+i+')">Sửa</button><button class="nut phu nho" onclick="capLaiMK(\''+e(n.ma)+'\')">Cấp lại MK</button>' +
+          (n.ma !== USER.maNguoiDung ? '<button class="nut phu nho" onclick="khoaNguoi(\''+e(n.ma)+'\','+(n.trangThai==='Hoạt động')+')">'+(n.trangThai==='Hoạt động'?'Khóa':'Mở khóa')+'</button>' : '') + '</div></td></tr>';
+      }).join('') + '</tbody></table></div>'; icon();
+  }).catch(loiApi);
+}
+function moSuaNguoi(i){
+  var n = i === undefined ? {} : NS[i];
+  layDonVi().then(function(dv){
+    var la = USER.vaiTro === 'ADMIN';
+    moHop('<h3>' + (n.ma ? 'Sửa tài khoản ' + e(n.ma) : 'Thêm tài khoản') + '</h3>' +
+      (n.ma ? '' : '<div class="o"><label>Tên đăng nhập</label><input id="ndDN" placeholder="vd: nguyenvana"></div>') +
+      '<div class="hang"><div class="o"><label>Họ và tên</label><input id="ndTen" value="'+e(n.hoTen)+'"></div>' +
+      '<div class="o"><label>Đơn vị</label><select id="ndDV" '+(la?'':'disabled')+'>' + dv.map(function(d){ return '<option value="'+e(d.ma)+'" '+(d.ma===(n.maDonVi||USER.maDonVi)?'selected':'')+'>'+e(d.ten)+'</option>'; }).join('') + '</select></div></div>' +
+      '<div class="hang"><div class="o"><label>Bộ phận</label><input id="ndBP" value="'+e(n.boPhan)+'"></div><div class="o"><label>Chức vụ</label><input id="ndCV" value="'+e(n.chucVu)+'"></div></div>' +
+      '<div class="hang"><div class="o"><label>Vai trò</label><select id="ndVT">' + (la ? ['NHAN_VIEN','LANH_DAO','ADMIN'] : ['NHAN_VIEN']).map(function(v){ return '<option value="'+v+'" '+(n.vaiTro===v?'selected':'')+'>'+VT[v]+'</option>'; }).join('') + '</select></div>' +
+      '<div class="o"><label>Chức danh ký trên báo cáo</label><input id="ndCDK" value="'+e(n.chucDanhKy)+'" placeholder="VD: GIÁM ĐỐC, KT. GIÁM ĐỐC..."></div></div>' +
+      '<div class="hang"><div class="o"><label>Số điện thoại</label><input id="ndSDT" value="'+e(n.sdt)+'"></div><div class="o"><label>Email</label><input id="ndEmail" value="'+e(n.email)+'"></div></div>' +
+      '<div class="nhomNut" style="margin-bottom:12px"><label style="display:flex;gap:6px"><input type="checkbox" id="ndKy" '+(n.quyenKy?'checked':'')+' style="width:auto">Được ký báo cáo</label>' +
+      '<label style="display:flex;gap:6px"><input type="checkbox" id="ndLap" '+(n.quyenLap===false?'':'checked')+' style="width:auto">Được lập báo cáo</label>' +
+      '<label style="display:flex;gap:6px"><input type="checkbox" id="ndDuyet" '+(n.quyenDuyet!==false?'checked':'')+' style="width:auto">Được duyệt (nếu là lãnh đạo)</label>' +
+      (la ? '<label style="display:flex;gap:6px"><input type="checkbox" id="ndDau" style="width:auto">Là người đứng đầu đơn vị</label>' : '') + '</div>' +
+      '<div class="nhomNut"><button class="nut" onclick="luuNguoi(\''+e(n.ma||'')+'\')">Lưu</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+  });
+}
+function luuNguoi(ma){
+  api('saveUser', { ma: ma || null, tenDangNhap: giaTri('ndDN'), hoTen: giaTri('ndTen'), maDonVi: giaTri('ndDV'), boPhan: giaTri('ndBP'), chucVu: giaTri('ndCV'), vaiTro: giaTri('ndVT'), chucDanhKy: giaTri('ndCDK'), sdt: giaTri('ndSDT'), email: giaTri('ndEmail'),
+    quyenKy: $('ndKy').checked, quyenLap: $('ndLap').checked, quyenDuyet: $('ndDuyet').checked, laNguoiDungDau: $('ndDau') ? $('ndDau').checked : false })
+  .then(function(r){ if (r.matKhauTam) moHop('<h3>Đã tạo tài khoản</h3><div class="tot">Mật khẩu tạm: <b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Mật khẩu chỉ hiện một lần. Gửi riêng cho người dùng; họ sẽ được yêu cầu đổi khi đăng nhập.</p><button class="nut" onclick="dongHop()">Đóng</button>'); else { dongHop(); bao('Đã lưu.'); } veNhanSu(); })
+  .catch(loiApi);
+}
+function capLaiMK(ma){ if (!confirm('Cấp lại mật khẩu tạm cho ' + ma + '?')) return; api('resetUserPassword', ma).then(function(r){ moHop('<h3>Mật khẩu tạm mới</h3><div class="tot"><b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Chỉ hiện một lần.</p><button class="nut" onclick="dongHop()">Đóng</button>'); }).catch(loiApi); }
+function khoaNguoi(ma, khoa){ if (!confirm((khoa?'Khóa':'Mở khóa') + ' tài khoản ' + ma + '?')) return; api('setUserStatus', ma, khoa).then(function(){ bao('Đã cập nhật.'); veNhanSu(); }).catch(loiApi); }
+
+/* ================== ĐƠN VỊ ================== */
+var DV_DS = [];
+function veDonVi(){
+  api('getUnits').then(function(ds){
+    DV_DS = ds; DON_VI = null;
+    var ten = {}; ds.forEach(function(d){ ten[d['Mã đơn vị']] = d['Tên đơn vị']; });
+    $('trang').innerHTML = '<div class="the"><div class="nhomNut" style="margin-bottom:12px"><button class="nut" onclick="moSuaDV()"><i data-lucide="plus"></i>Thêm đơn vị</button></div>' +
+      '<table class="bang"><thead><tr><th>Mã</th><th>Tên đơn vị</th><th>Loại</th><th>Cấp trên</th><th>Người đứng đầu</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + ds.map(function(d, i){
+        return '<tr><td data-nhan="Mã">'+e(d['Mã đơn vị'])+'<div class="mo">'+e(d['Mã viết tắt'])+'</div></td><td data-nhan="Tên"><b>'+e(d['Tên đơn vị'])+'</b></td><td data-nhan="Loại">'+e(d['Loại đơn vị'])+'</td><td data-nhan="Cấp trên">'+e(ten[d['Mã đơn vị cấp trên']]||'')+'</td><td data-nhan="Đứng đầu">'+e(d['Tên người đứng đầu'])+'</td><td data-nhan="Trạng thái">'+e(d['Trạng thái'])+'</td><td data-nhan=""><button class="nut phu nho" onclick="moSuaDV('+i+')">Sửa</button></td></tr>';
+      }).join('') + '</tbody></table></div>'; icon();
+  }).catch(loiApi);
+}
+function moSuaDV(i){
+  var d = i === undefined ? {} : DV_DS[i];
+  moHop('<h3>' + (d['Mã đơn vị'] ? 'Sửa đơn vị' : 'Thêm đơn vị') + '</h3><div class="hang"><div class="o"><label>Tên đơn vị</label><input id="dvTen" value="'+e(d['Tên đơn vị'])+'"></div><div class="o"><label>Mã viết tắt (dùng trong số ký hiệu)</label><input id="dvVT" value="'+e(d['Mã viết tắt'])+'"></div></div>' +
+    '<div class="hang"><div class="o"><label>Đơn vị cấp trên</label><select id="dvCha"><option value="">(Không)</option>' + DV_DS.filter(function(x){ return x['Mã đơn vị'] !== d['Mã đơn vị']; }).map(function(x){ return '<option value="'+e(x['Mã đơn vị'])+'" '+(x['Mã đơn vị']===d['Mã đơn vị cấp trên']?'selected':'')+'>'+e(x['Tên đơn vị'])+'</option>'; }).join('') + '</select></div>' +
+    '<div class="o"><label>Loại đơn vị</label><select id="dvLoai">' + ['Bưu điện tỉnh','Phòng chức năng','Bưu điện khu vực','Đơn vị trực thuộc','Bộ phận / Tổ nghiệp vụ'].map(function(x){ return '<option '+(x===d['Loại đơn vị']?'selected':'')+'>'+x+'</option>'; }).join('') + '</select></div></div>' +
+    '<div class="o"><label>Địa chỉ</label><input id="dvDC" value="'+e(d['Địa chỉ'])+'"></div><div class="hang"><div class="o"><label>Số điện thoại</label><input id="dvSDT" value="'+e(d['Số điện thoại'])+'"></div><div class="o"><label>Email</label><input id="dvEmail" value="'+e(d['Email'])+'"></div></div>' +
+    '<div class="o"><label>Trạng thái</label><select id="dvTT"><option '+(d['Trạng thái']!=='Ngừng hoạt động'?'selected':'')+'>Hoạt động</option><option '+(d['Trạng thái']==='Ngừng hoạt động'?'selected':'')+'>Ngừng hoạt động</option></select></div>' +
+    '<div class="nhomNut"><button class="nut" onclick="luuDV(\''+e(d['Mã đơn vị']||'')+'\')">Lưu</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
+}
+function luuDV(ma){
+  api('saveUnit', { ma: ma || null, ten: giaTri('dvTen'), vietTat: giaTri('dvVT'), cha: giaTri('dvCha'), loai: giaTri('dvLoai'), diaChi: giaTri('dvDC'), sdt: giaTri('dvSDT'), email: giaTri('dvEmail'), trangThai: giaTri('dvTT') })
+    .then(function(){ dongHop(); bao('Đã lưu đơn vị.'); veDonVi(); }).catch(loiApi);
+}
+
+/* ================== NHẬT KÝ ================== */
+function veNhatKy(trang){
+  api('getAuditLogs', trang || 1).then(function(r){
+    var soTrang = Math.ceil(r.tong / 50) || 1;
+    $('trang').innerHTML = '<div class="the"><table class="bang"><thead><tr><th>Thời điểm</th><th>Người dùng</th><th>Hành động</th><th>Đối tượng</th><th>Chi tiết</th></tr></thead><tbody>' + r.dong.map(function(x){
+      return '<tr><td data-nhan="Thời điểm">'+ngay(x['Thời điểm thực hiện'])+'</td><td data-nhan="Người dùng">'+e(x['Mã người dùng'])+'</td><td data-nhan="Hành động">'+e(x['Hành động'])+'</td><td data-nhan="Đối tượng">'+e(x['Loại đối tượng'])+' '+e(x['Mã đối tượng'])+'</td><td data-nhan="Chi tiết">'+e(x['Nội dung chi tiết'])+'</td></tr>';
+    }).join('') + '</tbody></table><div class="nhomNut" style="margin-top:10px">' + (r.trang > 1 ? '<button class="nut phu nho" onclick="veNhatKy('+(r.trang-1)+')">Trang trước</button>' : '') + '<span class="mo">Trang '+r.trang+'/'+soTrang+' · '+r.tong+' dòng</span>' + (r.trang < soTrang ? '<button class="nut phu nho" onclick="veNhatKy('+(r.trang+1)+')">Trang sau</button>' : '') + '</div></div>';
+  }).catch(loiApi);
+}
+
+/* ================== CẤU HÌNH ================== */
+function veCauHinh(){
+  Promise.all([api('getSettings'), api('getAiStatus')]).then(function(kq){
+    var s = kq[0], ai = kq[1];
+    var suaDuoc = ['Tên hệ thống','Tên cơ quan','Tên cơ quan cấp trên','Địa danh','Thời hạn phiên đăng nhập (giờ)','Số lần đăng nhập sai tối đa','Email thông báo','Kiểu xuất Word'];
+    var anTrongBang = ['Tiêu đề hiển thị','Tiêu đề - chữ đậm','Tiêu đề - gạch chân','Đơn vị hiển thị','Đơn vị - chữ đậm','Đơn vị - gạch chân','Logo','Ảnh nền đăng nhập (desktop)','Thông báo đăng nhập','Ngày cập nhật'];
+    var g = s.giaoDien;
+    $('trang').innerHTML = '<div class="the"><h3><i data-lucide="palette"></i>Giao diện: tiêu đề, đơn vị, logo, ảnh nền</h3>' +
+      '<div class="o"><label>Tiêu đề hiển thị</label><div style="display:flex;gap:6px"><input class="ip" id="gdTD" value="'+e(g.tieuDe)+'" oninput="xemTruocGD()">' + nutBU('gdTDB','B',g.tieuDeDam) + nutBU('gdTDU','U',g.tieuDeGach) + '</div></div>' +
+      '<div class="o"><label>Đơn vị báo cáo hiển thị</label><div style="display:flex;gap:6px"><input class="ip" id="gdDV" value="'+e(g.donVi)+'" oninput="xemTruocGD()">' + nutBU('gdDVB','B',g.donViDam) + nutBU('gdDVU','U',g.donViGach) + '</div></div>' +
+      '<div class="the" style="background:#f6f9fe;box-shadow:none"><div class="mo">Xem trước</div><div id="gdXem" style="font-size:20px;color:var(--xanh)"></div><div id="gdXem2" style="font-size:13px;color:#334a66"></div></div>' +
+      '<div class="hang"><div class="o"><label>Link logo (PNG vuông; https hoặc link chia sẻ Google Drive)</label><input class="ip" id="gdLogo" value="'+e(giaTriCH(s,'Logo'))+'"></div>' +
+      '<div class="o"><label>Link ảnh nền toàn màn hình (giao diện máy tính)</label><input class="ip" id="gdNen" value="'+e(giaTriCH(s,'Ảnh nền đăng nhập (desktop)'))+'"></div></div>' +
+      '<div class="o"><label>Thông báo trên màn hình đăng nhập</label><textarea class="ip" id="gdTB" rows="3">'+e(giaTriCH(s,'Thông báo đăng nhập'))+'</textarea></div>' +
+      '<div class="o"><label>Ngày cập nhật hiển thị (để trống: theo ngày phát hành phiên bản)</label><input class="ip" type="date" id="gdNgay" value="'+e(ngayInput(giaTriCH(s,'Ngày cập nhật')))+'"></div>' +
+      '<p class="mo">Ảnh trên Google Drive cần chia sẻ “Bất kỳ ai có đường liên kết” để hiển thị. Thay đổi có hiệu lực khi tải lại trang.</p>' +
+      '<button class="nut" onclick="luuGiaoDien()"><i data-lucide="save"></i>Lưu giao diện</button></div>' +
+      '<div class="the"><h3><i data-lucide="sparkles"></i>Cấu hình AI</h3>' +
+      '<p>' + (ai.daCoKey ? '<span class="huy APPROVED">Đã cấu hình API key</span>' : '<span class="huy REVISION">Chưa có API key</span>') + '</p>' +
+      '<div class="hang"><div class="o"><label>API key (Anthropic Claude) - để trống nếu không đổi</label><input type="password" id="aiKey" autocomplete="off"></div>' +
+      '<div class="o"><label>Mô hình AI</label><input id="aiModel" value="'+e(ai.model)+'"></div>' +
+      '<div class="o"><label>Mức suy luận</label><select id="aiEffort">' + ['low','medium','high'].map(function(x){ return '<option '+(x===ai.effort?'selected':'')+'>'+x+'</option>'; }).join('') + '</select></div></div>' +
+      '<p class="mo">API key được lưu trong Script Properties ở máy chủ, không hiển thị lại và không gửi xuống trình duyệt.</p>' +
+      '<button class="nut" onclick="api(\'setAiConfig\',giaTri(\'aiKey\'),giaTri(\'aiModel\'),giaTri(\'aiEffort\')).then(function(){bao(\'Đã lưu cấu hình AI.\');veCauHinh()}).catch(loiApi)">Lưu cấu hình AI</button></div>' +
+      '<div class="the"><h3><i data-lucide="settings"></i>Thông số hệ thống</h3><table class="bang"><thead><tr><th>Tên cấu hình</th><th>Giá trị</th><th>Mô tả</th></tr></thead><tbody>' + s.cauHinh.map(function(c, i){
+        if (anTrongBang.indexOf(c['Tên cấu hình']) >= 0) return '';
+        var sua = suaDuoc.indexOf(c['Tên cấu hình']) >= 0;
+        return '<tr><td data-nhan="Tên"><b>'+e(c['Tên cấu hình'])+'</b></td><td data-nhan="Giá trị">' + (sua ? '<div style="display:flex;gap:6px"><input class="ip" id="ch'+i+'" value="'+e(c['Giá trị cấu hình'])+'"><button class="nut nho" onclick="api(\'saveSetting\','+JSON.stringify(c['Tên cấu hình']).replace(/"/g,'&quot;')+',giaTri(\'ch'+i+'\')).then(function(){bao(\'Đã lưu.\')}).catch(loiApi)">Lưu</button></div>' : '<span style="word-break:break-all">'+e(c['Giá trị cấu hình'])+'</span>') + '</td><td data-nhan="Mô tả" class="mo">'+e(c['Mô tả'])+'</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="the"><h3><i data-lucide="file-type"></i>Mẫu Word</h3>' + (s.mauWord.length ? s.mauWord.map(function(m){ return '<div style="margin-bottom:6px"><b>'+e(m['Tên mẫu'])+'</b> '+(m['Mẫu mặc định']===true?'<span class="huy APPROVED">Mặc định</span>':'')+' <a href="'+e(m['Đường dẫn tệp mẫu'])+'" target="_blank">Mở mẫu để chỉnh thể thức</a></div>'; }).join('') : '<p class="mo">Chưa có mẫu. Mẫu mặc định sẽ tự tạo khi xuất Word lần đầu.</p>') +
+      '<p class="mo">Mẫu là Google Docs có các trường {{TEN_CO_QUAN_CAP_TREN}}, {{TEN_DON_VI}}, {{SO_KY_HIEU}}, {{DIA_DANH_NGAY}}, {{TEN_BAO_CAO}}, {{CAN_CU}}, {{NOI_DUNG}}, {{NOI_NHAN}}, {{CHUC_DANH_KY}}, {{NGUOI_KY}}. Chỉnh thể thức trực tiếp trong mẫu, giữ nguyên tên trường.</p>' +
+      '<button class="nut phu" onclick="api(\'createDefaultTemplate\').then(function(r){bao(\'Đã tạo mẫu mới.\');veCauHinh()}).catch(loiApi)">Tạo lại mẫu mặc định</button></div>';
+    icon(); xemTruocGD();
+  }).catch(loiApi);
+}
+
+function giaTriCH(s, ten){ var r = s.cauHinh.filter(function(c){ return c['Tên cấu hình'] === ten; })[0]; return r ? r['Giá trị cấu hình'] : ''; }
+function nutBU(id, chu, bat){ return '<button type="button" id="'+id+'" data-bat="'+(bat?1:0)+'" class="nut '+(bat?'':'phu')+'" style="min-width:42px;justify-content:center;'+(chu==='B'?'font-weight:800':'text-decoration:underline')+'" onclick="var b=this;b.setAttribute(\'data-bat\',b.getAttribute(\'data-bat\')===\'1\'?0:1);b.classList.toggle(\'phu\');xemTruocGD()">'+chu+'</button>'; }
+function batBU(id){ return $(id) && $(id).getAttribute('data-bat') === '1'; }
+function xemTruocGD(){
+  var a = $('gdXem'), b = $('gdXem2'); if (!a) return;
+  a.textContent = giaTri('gdTD'); a.style.fontWeight = batBU('gdTDB') ? 800 : 500; a.style.textDecoration = batBU('gdTDU') ? 'underline' : 'none';
+  b.textContent = giaTri('gdDV'); b.style.fontWeight = batBU('gdDVB') ? 800 : 500; b.style.textDecoration = batBU('gdDVU') ? 'underline' : 'none';
+}
+function luuGiaoDien(){
+  var ds = [['Tiêu đề hiển thị', giaTri('gdTD')], ['Tiêu đề - chữ đậm', batBU('gdTDB') ? 'TRUE' : 'FALSE'], ['Tiêu đề - gạch chân', batBU('gdTDU') ? 'TRUE' : 'FALSE'],
+    ['Đơn vị hiển thị', giaTri('gdDV')], ['Đơn vị - chữ đậm', batBU('gdDVB') ? 'TRUE' : 'FALSE'], ['Đơn vị - gạch chân', batBU('gdDVU') ? 'TRUE' : 'FALSE'],
+    ['Logo', giaTri('gdLogo')], ['Ảnh nền đăng nhập (desktop)', giaTri('gdNen')], ['Thông báo đăng nhập', giaTri('gdTB')], ['Ngày cập nhật', giaTri('gdNgay')]];
+  api('saveSettings', ds).then(function(){ bao('Đã lưu giao diện. Tải lại trang để áp dụng.'); }).catch(loiApi);
+}
+
+/* ================== KHỞI ĐỘNG ================== */
+(function(){
+  if ($('ngayCapNhat')) $('ngayCapNhat').textContent = ngay(GD.ngayCapNhat);
+  icon();
+  setTimeout(kiemTraPhienBan, 3000);
+  if (!TOKEN) return hienDangNhap();
+  google.script.run.withSuccessHandler(function(r){
+    if (r && r.ok) vaoUngDung(r.data); else { xoaPhien(); hienDangNhap(); }
+  }).withFailureHandler(function(){ hienDangNhap(); }).getCurrentUser(TOKEN);
+})();
+window.addEventListener('beforeunload', function(ev){ if (window.__chuaLuu) { ev.preventDefault(); ev.returnValue = ''; } });
+</script>

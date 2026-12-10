@@ -1,0 +1,65 @@
+name: Deploy Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-apps-script
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Kiểm tra cấu hình bí mật
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
+            echo "::error::Thiếu secret CLASPRC_JSON hoặc SCRIPT_ID. Xem README.md mục 'Tự động triển khai'."
+            exit 1
+          fi
+
+      - name: Cài clasp
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Ghi thông tin đăng nhập clasp
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+        run: |
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"src"}' "$SCRIPT_ID" > .clasp.json
+
+      - name: Đóng dấu phiên bản
+        run: |
+          BUILD="${GITHUB_SHA::7}"
+          NGAY="$(TZ=Asia/Ho_Chi_Minh date +%Y-%m-%d)"
+          sed -i "s/'__BUILD__'/'${BUILD}'/; s/'__NGAY__'/'${NGAY}'/" src/Version.gs
+          grep -n "build:\|ngay:" src/Version.gs
+
+      - name: Đẩy mã lên Apps Script
+        run: clasp push -f
+
+      - name: Cập nhật bản triển khai Web App
+        env:
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+        run: |
+          MO_TA="build ${GITHUB_SHA::7} $(TZ=Asia/Ho_Chi_Minh date '+%d/%m/%Y %H:%M')"
+          if [ -n "$DEPLOYMENT_ID" ]; then
+            clasp deploy -i "$DEPLOYMENT_ID" -d "$MO_TA"
+          else
+            echo "::warning::Chưa có secret DEPLOYMENT_ID nên chỉ đẩy mã (bản /dev). Thêm DEPLOYMENT_ID để link /exec tự cập nhật."
+          fi
