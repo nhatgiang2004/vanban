@@ -3,6 +3,7 @@
 var TOKEN = localStorage.getItem('vnp_token') || sessionStorage.getItem('vnp_token') || '';
 var USER = null;
 var TRANG_HIEN_TAI = 'dashboard';
+var PHIEN_TRANG = 0; // tăng mỗi lần chuyển trang
 var TT = { DRAFT:'Bản nháp', IN_PROGRESS:'Đang thực hiện', SUBMITTED:'Chờ duyệt', REVISION:'Cần chỉnh sửa', APPROVED:'Đã phê duyệt', EXPORTED:'Đã xuất Word', REOPENED:'Đã mở lại', CANCELLED:'Đã hủy' };
 var VT = { ADMIN:'Quản trị hệ thống', LANH_DAO:'Lãnh đạo', NHAN_VIEN:'Nhân viên' };
 var hen = null; // hẹn giờ lưu nháp
@@ -20,10 +21,13 @@ function tai(b){ soDangTai += b ? 1 : -1; $('dangTai').classList.toggle('an', so
 
 function api(ten){
   var args = Array.prototype.slice.call(arguments, 1);
+  var phien = PHIEN_TRANG;
   return new Promise(function(ok, loi){
     tai(true);
     var r = google.script.run.withSuccessHandler(function(res){
       tai(false);
+      // Kết quả đọc dữ liệu về muộn khi người dùng đã chuyển sang trang khác: bỏ qua, không vẽ vào trang mới
+      if (phien !== PHIEN_TRANG && /^get/.test(ten)) return;
       if (res && res.ok === false){
         if (res.code === 'PHIEN_HET_HAN'){ xoaPhien(); hienDangNhap(res.error); }
         loi(new Error(res.error)); return;
@@ -33,7 +37,13 @@ function api(ten){
     r[ten].apply(r, [TOKEN].concat(args));
   });
 }
-function loiApi(err){ bao(err && err.message ? err.message : String(err), true); }
+function loiApi(err){
+  if (err instanceof TypeError) { // lỗi giao diện (thường do trang đã chuyển), không phải lỗi máy chủ
+    try { console.error(err); } catch (x) {}
+    return bao('Trang chưa hiển thị đủ. Vui lòng bấm lại mục vừa chọn.', true);
+  }
+  bao(err && err.message ? err.message : String(err), true);
+}
 
 function docTep(input){
   return new Promise(function(ok, loi){
@@ -189,7 +199,7 @@ function di(trang, thamSo){
   if (hen) { clearInterval(hen); hen = null; }
   if (window.__chuaLuu) { xacNhan('Có nội dung chưa lưu. Rời trang?', 'Rời trang', true).then(function(c){ if (c) { window.__chuaLuu = false; di(trang, thamSo); } }); return; }
   window.__chuaLuu = false;
-  TRANG_HIEN_TAI = trang;
+  TRANG_HIEN_TAI = trang; PHIEN_TRANG++;
   dongMenuThem();
   document.querySelectorAll('#menu a, #dock a[data-id]').forEach(function(a){ a.classList.toggle('chon', a.getAttribute('data-id') === trang || (trang==='document'&&a.getAttribute('data-id')==='documents') || (trang==='report'&&a.getAttribute('data-id')==='reports')); });
   $('menuTrai').classList.remove('hien');
@@ -759,6 +769,11 @@ function luuGiaoDien(){
 
 /* ================== KHỞI ĐỘNG ================== */
 (function(){
+  // Kiểm tra Index.html cùng phiên bản với JS.html
+  var thieu = ['trang','tieuDeTrang','menu','menuTrai','dock','menuThem','lopMenu','lopPhu','hopThoai','soTB','bangPhienBan','thongBaoNhanh','dangTai','manDangNhap','ungDung'].filter(function(id){ return !$(id); });
+  if (thieu.length) {
+    document.body.insertAdjacentHTML('afterbegin', '<div style="background:#c62828;color:#fff;padding:12px 16px;font-weight:700;position:relative;z-index:999">Tệp Index.html chưa phải bản mới (thiếu: ' + thieu.join(', ') + '). Hãy dán lại Index.html từ GitHub rồi tạo phiên bản triển khai mới.</div>');
+  }
   if ($('ngayCapNhat')) $('ngayCapNhat').textContent = ngay(GD.ngayCapNhat);
   icon();
   setTimeout(kiemTraPhienBan, 3000);
