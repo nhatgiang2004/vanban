@@ -174,3 +174,9 @@ Gợi ý thử: đăng nhập `gd.dongson` để duyệt báo cáo đang chờ, 
 - **Cấp lại MK** (màn hình Nhân sự): đặt mật khẩu về mặc định **123456**. Khi đăng nhập, người dùng được nhắc đổi mật khẩu.
 - Đổi mật khẩu không còn quy tắc độ dài hay bắt buộc có chữ và số, chỉ cần không để trống. Các ô mật khẩu có nút con mắt để hiện hoặc ẩn.
 - **Đổi Mã người dùng**: bấm **Sửa** một tài khoản, sửa ô *Mã người dùng* (2-20 ký tự, không dấu). Hệ thống cập nhật mã mới ở mọi Sheet có tham chiếu (NHAN_SU, DON_VI, BAO_CAO, NOI_DUNG_BAO_CAO, GIAO_VIEC, DUYET_BAO_CAO, THONG_BAO, NHAT_KY...). Không cho trùng mã đã có. Người dùng bị đổi mã sẽ phải đăng nhập lại.
+
+## 15. Lỗi thiếu quyền (UrlFetchApp, DriveApp, DocumentApp...)
+
+Khi app báo *"Bạn không có quyền thực hiện lệnh gọi ..."*: mở trình soạn thảo Apps Script, chọn hàm **`capQuyenHeThong`** → **Chạy** → **Xem lại quyền** → chọn tài khoản → **Nâng cao** → **Đi tới ... (không an toàn)** → **Cho phép**. Nhật ký sẽ hiện ✔ cho từng dịch vụ. Sau đó vào **Triển khai → Quản lý bản triển khai → Sửa → Phiên bản mới → Triển khai**.
+
+Lỗi này xuất hiện khi code mới dùng thêm dịch vụ (vd gọi AI qua Internet) mà tài khoản triển khai chưa cấp quyền cho dịch vụ đó.

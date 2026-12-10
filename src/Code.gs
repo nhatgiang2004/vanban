@@ -288,3 +288,22 @@ function kiemTraCauTrucHeThong() {
 }
 
 function layBangTinhHeThong() { return ss_(); }
+
+/**
+ * CHẠY HÀM NÀY TRONG TRÌNH SOẠN THẢO mỗi khi app báo thiếu quyền
+ * (vd: "Bạn không có quyền thực hiện lệnh gọi UrlFetchApp.fetch").
+ * Hàm gọi thử từng dịch vụ để Google hiện màn hình cấp quyền đầy đủ:
+ * Sheets, Drive, Docs, gọi Internet (AI), bộ nhớ đệm.
+ */
+function capQuyenHeThong() {
+  const kq = [];
+  const thu = function (ten, fn) { try { fn(); kq.push('✔ ' + ten); } catch (e) { kq.push('✘ ' + ten + ': ' + e.message); } };
+  thu('Google Sheets', function () { SpreadsheetApp.getActiveSpreadsheet(); ss_(); });
+  thu('Google Drive', function () { DriveApp.getRootFolder().getName(); });
+  thu('Google Docs (xuất Word theo mẫu)', function () { DocumentApp.getActiveDocument(); });
+  thu('Gọi Internet - UrlFetchApp (AI)', function () { UrlFetchApp.fetch('https://www.google.com/generate_204', { muteHttpExceptions: true }); });
+  thu('Bộ nhớ đệm, khóa', function () { CacheService.getScriptCache().get('x'); LockService.getScriptLock(); });
+  kq.forEach(function (x) { Logger.log(x); });
+  Logger.log('Xong. Nếu tất cả đều ✔: vào Triển khai > Quản lý bản triển khai > Sửa > Phiên bản mới > Triển khai.');
+  return kq;
+}
