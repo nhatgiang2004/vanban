@@ -10,6 +10,8 @@
 function doGet(e) {
   const t = HtmlService.createTemplateFromFile('Index');
   const gd = cauHinhGiaoDien_();
+  // Mở từ trang GitHub Pages (khung nhúng): ?embed=1
+  gd.nhung = !!(e && e.parameter && e.parameter.embed === '1');
   t.gd = gd;
   t.gdJson = JSON.stringify(gd).replace(/</g, '\\u003c');
   const out = t.evaluate()
@@ -19,7 +21,7 @@ function doGet(e) {
     .addMetaTag('apple-mobile-web-app-capable', 'yes')
     .addMetaTag('apple-mobile-web-app-title', 'VNPOST Report')
     .addMetaTag('apple-mobile-web-app-status-bar-style', 'black-translucent')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   // Biểu tượng ứng dụng (favicon / khi thêm vào màn hình chính): dùng Logo nếu là ảnh PNG/ICO
   try { out.setFaviconUrl(gd.logo || 'https://ssl.gstatic.com/docs/script/images/favicon.ico'); } catch (err) {}
   return out;
@@ -38,7 +40,8 @@ function linkAnh_(url) {
 function cauHinhGiaoDien_() {
   const ch = {};
   try { docBang_('CAU_HINH').forEach(function (r) { ch[r['Tên cấu hình']] = r['Giá trị cấu hình']; }); } catch (err) {}
-  const v = thongTinPhienBan_();
+  // Thiếu tệp Version.gs vẫn mở được app (chỉ mất cảnh báo phiên bản)
+  const v = typeof thongTinPhienBan_ === 'function' ? thongTinPhienBan_() : { so: '1.1.0', ngay: '', build: '' };
   const g = function (k, md) { return ch[k] === undefined || ch[k] === '' ? md : ch[k]; };
   let url = '';
   try { url = ScriptApp.getService().getUrl(); } catch (err) {}

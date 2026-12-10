@@ -35,3 +35,12 @@ Mỗi khi có commit vào nhánh `main` làm thay đổi thư mục `src/`, GitH
 5. Vào tab **Actions** → **Deploy Apps Script** → **Run workflow** để chạy thử lần đầu.
 
 > Lưu ý: `clasp push` ghi đè toàn bộ mã trong dự án Apps Script bằng mã trong `src/`. Từ nay hãy sửa code trên GitHub (hoặc sửa local rồi push), không sửa trực tiếp trong trình soạn thảo Apps Script, nếu không thay đổi sẽ bị ghi đè ở lần đẩy sau.
+
+## Mở app qua GitHub Pages
+
+Địa chỉ https://nhatgiang2004.github.io/vanban là trang `index.html` ở gốc repo. Trang này nhúng Web App Apps Script toàn màn hình, có biểu tượng riêng và cài được lên màn hình chính điện thoại như một ứng dụng.
+
+- Link Web App được khai báo ở **một chỗ duy nhất**: biến `APP_URL` gần cuối tệp `index.html`. Khi đổi link `/exec`, sửa dòng này rồi commit.
+- Nếu dùng tự động triển khai với `DEPLOYMENT_ID` thì link `/exec` không đổi, không cần sửa `index.html`.
+- Bật Pages (nếu chưa bật): **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save**.
+- Biểu tượng app nằm trong thư mục `icon/`; tên và màu trong `manifest.webmanifest`.

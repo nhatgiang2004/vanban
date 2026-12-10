@@ -146,3 +146,12 @@ Giao diện điện thoại: thanh dock cố định phía dưới với 4 mục
 Mã nguồn nằm ở https://github.com/nhatgiang2004/vanban (thư mục `src/`). Mỗi commit vào nhánh `main` sẽ tự đẩy sang Apps Script và cập nhật bản triển khai Web App, link `/exec` giữ nguyên. Các bước cài đặt một lần (bật Apps Script API, `clasp login`, tạo 3 secret `CLASPRC_JSON`, `SCRIPT_ID`, `DEPLOYMENT_ID`) có trong `README.md` của repo.
 
 Sau khi bật tự động, **không sửa code trực tiếp trong trình soạn thảo Apps Script**, vì lần đẩy sau sẽ ghi đè.
+
+## 12. Mở app qua GitHub Pages
+
+Địa chỉ https://nhatgiang2004.github.io/vanban là trang `index.html` ở gốc repo. Trang này nhúng Web App Apps Script toàn màn hình, có biểu tượng riêng và cài được lên màn hình chính điện thoại như một ứng dụng.
+
+- Link Web App được khai báo ở **một chỗ duy nhất**: biến `APP_URL` gần cuối tệp `index.html`. Khi đổi link `/exec`, sửa dòng này rồi commit.
+- Nếu dùng tự động triển khai với `DEPLOYMENT_ID` thì link `/exec` không đổi, không cần sửa `index.html`.
+- Bật Pages (nếu chưa bật): **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save**.
+- Biểu tượng app nằm trong thư mục `icon/`; tên và màu trong `manifest.webmanifest`.

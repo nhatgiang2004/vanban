@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>VNPOST REPORT AI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B4A87">
+<meta name="description" content="Hệ thống quản lý văn bản chỉ đạo và lập báo cáo – Bưu điện tỉnh Thanh Hóa">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="VNPOST Report">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon/favicon.png">
+<link rel="apple-touch-icon" href="icon/apple-touch-icon.png">
+<style>
+  html,body{margin:0;height:100%;background:#0B4A87;overflow:hidden}
+  #app{position:fixed;inset:0;width:100%;height:100%;border:0;background:#f3f6fb}
+  #cho{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+       background:linear-gradient(160deg,#0a5bb5,#062f5c);color:#fff;font:600 15px Arial,"Helvetica Neue",sans-serif;transition:opacity .4s}
+  #cho img{width:96px;height:96px;border-radius:22px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  #cho .vong{width:34px;height:34px;border:4px solid rgba(255,255,255,.3);border-top-color:#f9a825;border-radius:50%;animation:q 1s linear infinite}
+  #cho a{color:#ffd54f;display:none}
+  #cho.an{opacity:0;pointer-events:none}
+  @keyframes q{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="cho">
+  <img src="icon/icon-192.png" alt="">
+  <div>VNPOST REPORT AI</div>
+  <div class="vong"></div>
+  <a id="moThang" target="_top">Không tải được? Bấm vào đây để mở trực tiếp</a>
+</div>
+<iframe id="app" title="VNPOST REPORT AI" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+<script>
+  // ==== KHAI BÁO LINK WEB APP (link /exec của Apps Script) ====
+  var APP_URL = 'https://script.google.com/macros/s/AKfycbzrO09OJkrwFmhXh2eHWouqxZWSl-3aZ_ec2-06sVxuW38xykUIG-IPR-yzak2xro0/exec';
+  // =============================================================
+
+  var khung = document.getElementById('app'), cho = document.getElementById('cho'), moThang = document.getElementById('moThang');
+  moThang.href = APP_URL;
+  function napApp() {
+    cho.classList.remove('an');
+    khung.src = APP_URL + '?embed=1&t=' + Date.now();
+  }
+  khung.addEventListener('load', function () { cho.classList.add('an'); });
+  setTimeout(function () { moThang.style.display = 'block'; }, 15000);
+  // App báo có phiên bản mới và người dùng bấm "Tải lại"
+  window.addEventListener('message', function (ev) {
+    if (!/\.googleusercontent\.com$|^https:\/\/script\.google\.com$/.test(ev.origin)) return;
+    if (ev.data && ev.data.vnpost === 'taiLai') napApp();
+  });
+  napApp();
+</script>
+</body>
+</html>

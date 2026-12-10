@@ -1,0 +1,16 @@
+{
+  "name": "VNPOST REPORT AI",
+  "short_name": "VNPOST Report",
+  "description": "Quản lý văn bản chỉ đạo và lập báo cáo – Bưu điện tỉnh Thanh Hóa",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0B4A87",
+  "theme_color": "#0B4A87",
+  "icons": [
+    { "src": "icon/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

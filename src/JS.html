@@ -77,13 +77,19 @@ function hienMatKhau(){ var i=$('dnMk'); i.type = i.type === 'password' ? 'text'
 
 /* ---------- Cảnh báo phiên bản mới ---------- */
 var lanKiemTraPB = 0;
+/** Tải lại app: khi chạy trong trang GitHub Pages thì nhờ trang ngoài tải lại khung; nếu không thì mở lại link /exec */
+function taiLaiApp(){
+  if (GD.nhung) { try { window.top.postMessage({ vnpost: 'taiLai' }, '*'); return; } catch (err) {} }
+  if (GD.url) { window.open(GD.url, '_top'); return; }
+  location.reload();
+}
 function kiemTraPhienBan(){
   if (Date.now() - lanKiemTraPB < 60000) return; lanKiemTraPB = Date.now();
   google.script.run.withSuccessHandler(function(v){
     if (!v || !v.build || v.build === GD.build) return;
     var b = $('bangPhienBan');
     b.innerHTML = '<i data-lucide="sparkles"></i><div>Đã có phiên bản mới '+e(v.so)+' (cập nhật '+ngay(v.ngay)+').<div class="mo">'+e(v.ghiChu||'')+'</div></div>' +
-      (GD.url ? '<a class="nut nho" href="'+e(GD.url)+'" target="_top">Tải lại</a>' : '<button class="nut nho" onclick="location.reload()">Tải lại</button>');
+      '<button class="nut nho" onclick="taiLaiApp()">Tải lại</button>';
     b.classList.remove('an'); icon();
     if (!window.__daBaoPB) { window.__daBaoPB = true; bao('Đã có phiên bản mới. Lưu công việc rồi bấm Tải lại.'); }
   }).getAppVersion();
