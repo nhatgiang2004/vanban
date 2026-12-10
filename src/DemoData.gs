@@ -50,7 +50,8 @@ function taoDuLieuDemo() {
     ['TT-KTVC', 'Trung tâm Khai thác - Vận chuyển', 'Trung tâm', 'Khu công nghiệp Lễ Môn, TP. Thanh Hóa', '0237 3910 205']
   ];
   dsDonVi.forEach(function (d) {
-    if (timDV(d[0])) return;
+    const cu = timDV(d[0]);
+    if (cu) { if (cu['Người tạo'] === 'DEMO') ghi('DON_VI', cu['Mã đơn vị']); return; } // lần chạy dở trước
     donVi.push(them('DON_VI', {
       'Mã viết tắt': d[0], 'Tên đơn vị': d[1], 'Mã đơn vị cấp trên': tinh['Mã đơn vị'], 'Loại đơn vị': d[2],
       'Địa chỉ': d[3], 'Số điện thoại': d[4], 'Trạng thái': 'Hoạt động', 'Ngày tạo': N(-60), 'Người tạo': 'DEMO', 'Ghi chú': 'Dữ liệu demo'
@@ -91,7 +92,21 @@ function taoDuLieuDemo() {
     const maDV = DV[m[2]];
     const laLD = m[3] === 'LANH_DAO';
     const coSan = nguoiDung.filter(function (u) { return String(u['Tên đăng nhập']).toLowerCase() === m[0]; })[0];
-    if (coSan) { ND[m[0]] = coSan['Mã người dùng']; }
+    if (coSan) {
+      ND[m[0]] = coSan['Mã người dùng'];
+      if (coSan['Ghi chú'] === 'DEMO') { // tài khoản demo từ lần chạy dở trước: ghi nhận lại, bổ sung hồ sơ nhân sự nếu thiếu
+        ghi('NGUOI_DUNG', coSan['Mã người dùng']);
+        capNhatDong_('NGUOI_DUNG', coSan['Mã người dùng'], { 'Mật khẩu đã mã hóa': bamMatKhau_(matKhauDemo) });
+        taiKhoanMoi.push(m);
+      }
+      if (!docBang_('NHAN_SU').some(function (x) { return x['Mã người dùng'] === coSan['Mã người dùng']; })) {
+        (coSan['Ghi chú'] === 'DEMO' ? them : themDong_)('NHAN_SU', {
+          'Mã người dùng': coSan['Mã người dùng'], 'Họ và tên': coSan['Họ và tên'], 'Mã đơn vị': coSan['Mã đơn vị'], 'Bộ phận': m[5], 'Chức vụ': coSan['Chức vụ'] || m[4],
+          'Chức danh ký': m[6], 'Là lãnh đạo': laLD, 'Quyền ký báo cáo': laLD, 'Quyền lập báo cáo': true, 'Quyền duyệt báo cáo': laLD,
+          'Trạng thái': 'Hoạt động', 'Ngày tạo': now, 'Người tạo': maAdmin, 'Ghi chú': 'Dữ liệu demo'
+        });
+      }
+    }
     else {
       const u = them('NGUOI_DUNG', {
         'Tên đăng nhập': m[0], 'Mật khẩu đã mã hóa': bamMatKhau_(matKhauDemo), 'Họ và tên': m[1], 'Mã đơn vị': maDV,
