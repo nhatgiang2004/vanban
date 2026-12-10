@@ -21,7 +21,12 @@ function taoDuLieuDemo() {
     Logger.log('Dữ liệu demo đã được tạo lúc ' + props.getProperty(DEMO_KHOA.DA_TAO) + '. Không tạo thêm. Muốn tạo lại: chạy xoaDuLieuDemo() rồi chạy lại taoDuLieuDemo().');
     return false;
   }
-  ss_(); // báo lỗi rõ ràng nếu chưa chạy caiDatHeThong()
+  // Tự cài đặt / bổ sung Sheet và cột còn thiếu trước khi ghi dữ liệu
+  if (!cauTrucDayDu_()) {
+    Logger.log('Thiếu Sheet hoặc cột. Tự chạy caiDatHeThong() để bổ sung...');
+    caiDatHeThong();
+    if (!cauTrucDayDu_()) throw new Error('Không bổ sung được cấu trúc dữ liệu. Hãy kiểm tra tệp Config.gs đã là bản mới nhất.');
+  }
 
   const ghiNhan = {};   // { SHEET: [mã, ...] } để xóa về sau
   const ghi = function (sheet, ma) { (ghiNhan[sheet] = ghiNhan[sheet] || []).push(ma); return ma; };
@@ -391,3 +396,18 @@ function xoaDuLieuDemo() {
 
 /** Định dạng số kiểu Việt Nam: 4820 -> 4.820 */
 function soDemo_(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+
+/** Kiểm tra đã có đủ 16 Sheet và đủ cột theo CAU_TRUC_SHEET chưa */
+function cauTrucDayDu_() {
+  if (!CAU_TRUC_SHEET.NHAN_SU || !CAU_TRUC_SHEET.PHIEN_BAN_BAO_CAO) throw new Error('Tệp Config.gs đang là bản cũ (thiếu Sheet NHAN_SU). Hãy dán lại Config.gs bản mới từ GitHub rồi chạy lại.');
+  const id = PropertiesService.getScriptProperties().getProperty(KHOA.SPREADSHEET);
+  if (!id) return false;
+  let ss;
+  try { ss = ss_(); } catch (e) { return false; }
+  return Object.keys(CAU_TRUC_SHEET).every(function (ten) {
+    const sh = ss.getSheetByName(ten);
+    if (!sh || sh.getLastColumn() === 0) return false;
+    const co = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    return CAU_TRUC_SHEET[ten].every(function (c) { return co.indexOf(c) >= 0; });
+  });
+}
