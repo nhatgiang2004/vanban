@@ -267,7 +267,7 @@ function capNhatDong_(ten, ma, patch) {
     if (last < 2) throw new Error('Không tìm thấy ' + ma);
     const ids = sh.getRange(2, col, last - 1, 1).getValues();
     let rowIdx = -1;
-    for (let i = 0; i < ids.length; i++) { if (String(ids[i][0]) === String(ma)) { rowIdx = i + 2; break; } }
+    for (let i = 0; i < ids.length; i++) { if (String(ids[i][0]).trim() === String(ma).trim()) { rowIdx = i + 2; break; } }
     if (rowIdx < 0) throw new Error('Không tìm thấy ' + kc[0] + ': ' + ma);
     const range = sh.getRange(rowIdx, 1, 1, headers.length);
     const cur = range.getValues()[0];
@@ -281,7 +281,8 @@ function capNhatDong_(ten, ma, patch) {
 
 function timTheoMa_(ten, ma) {
   const kc = KHOA_CHINH[ten];
-  return docBang_(ten).filter(function (r) { return String(r[kc[0]]) === String(ma); })[0] || null;
+  const m = String(ma).trim();
+  return docBang_(ten).filter(function (r) { return String(r[kc[0]]).trim() === m; })[0] || null;
 }
 
 /* ===================== CẤU HÌNH ===================== */

@@ -61,10 +61,13 @@ function saveUser(token, d) {
       'Số điện thoại': chuoi_(d.sdt, 30), 'Email': chuoi_(d.email, 100)
     };
 
-    let matKhauTam = null, ma = d.ma, doiMa = false;
+    let matKhauTam = null, ma = String(d.ma || '').trim(), doiMa = false;
     if (ma) {
-      const cu = timTheoMa_('NGUOI_DUNG', ma);
-      if (!cu) throw new Error('Không tìm thấy tài khoản.');
+      let cu = timTheoMa_('NGUOI_DUNG', ma);
+      // Lần lưu trước đã đổi mã xong nhưng danh sách trên màn hình chưa tải lại: dùng mã mới
+      const maMoiNhap = String(d.maMoi || '').trim();
+      if (!cu && maMoiNhap && timTheoMa_('NGUOI_DUNG', maMoiNhap)) { ma = maMoiNhap; cu = timTheoMa_('NGUOI_DUNG', ma); d.maMoi = ''; }
+      if (!cu) throw new Error('Không tìm thấy tài khoản có mã "' + ma + '". Hãy tải lại trang Nhân sự rồi thử lại.');
       canQuyen_(laAdmin_(u) || (cu['Mã đơn vị'] === u['Mã đơn vị'] && cu['Vai trò'] === VAI_TRO.NHAN_VIEN));
       // Đổi Mã người dùng (nếu có nhập mã mới khác mã cũ)
       const maMoi = String(d.maMoi || '').trim();
@@ -166,7 +169,7 @@ function doiMaNguoiDung_(cu, moi, nguoiThucHien) {
         const rg = sh.getRange(2, c + 1, last - 1, 1), v = rg.getValues();
         let doi = false;
         v.forEach(function (r, i) {
-          if (String(r[0]) !== String(cu)) return;
+          if (String(r[0]).trim() !== String(cu).trim()) return;
           if (c === cotDT && (!loai || loai[i][0] !== 'Tài khoản')) return;
           r[0] = moi; doi = true; dem++;
         });

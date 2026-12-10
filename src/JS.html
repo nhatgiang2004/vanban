@@ -99,6 +99,36 @@ document.addEventListener('visibilitychange', function(){ if (!document.hidden) 
 
 function moHop(html){ $('hopThoai').innerHTML = html; $('lopPhu').classList.remove('an'); icon(); }
 function dongHop(){ $('lopPhu').classList.add('an'); }
+/* ---------- Hộp xác nhận / nhập liệu tự dựng (thay confirm/prompt của trình duyệt) ---------- */
+function hopNho_(html){
+  var lop = $('lopXN');
+  if (!lop) { lop = document.createElement('div'); lop.id = 'lopXN'; document.body.appendChild(lop); }
+  lop.innerHTML = '<div class="hopXN">' + html + '</div>'; lop.classList.remove('an'); icon();
+  return lop;
+}
+/** Thay confirm(): trả về Promise<boolean> */
+function xacNhan(msg, nhanDongY, nguyHiem){
+  return new Promise(function(ok){
+    var lop = hopNho_('<p class="xnMsg">'+e(msg)+'</p><div class="nhomNut"><button class="nut'+(nguyHiem?' do':'')+'" id="xnCo">'+e(nhanDongY||'Đồng ý')+'</button><button class="nut phu" id="xnKhong">Hủy</button></div>');
+    var xong = function(v){ lop.classList.add('an'); ok(v); };
+    $('xnCo').onclick = function(){ xong(true); }; $('xnKhong').onclick = function(){ xong(false); };
+    lop.onclick = function(ev){ if (ev.target === lop) xong(false); };
+    $('xnCo').focus();
+  });
+}
+/** Thay prompt(): trả về Promise<string|null> (null khi bấm Hủy) */
+function nhapChu(msg, batBuoc, nhieuDong){
+  return new Promise(function(ok){
+    var o = nhieuDong ? '<textarea id="xnNhap" rows="3"></textarea>' : '<input id="xnNhap">';
+    var lop = hopNho_('<div class="o"><label>'+e(msg)+'</label>'+o+'</div><div class="nhomNut"><button class="nut" id="xnCo">Đồng ý</button><button class="nut phu" id="xnKhong">Hủy</button></div>');
+    var xong = function(v){ lop.classList.add('an'); ok(v); };
+    $('xnCo').onclick = function(){ var v = $('xnNhap').value.trim(); if (batBuoc && !v) { bao('Vui lòng nhập nội dung.', true); return; } xong(v); };
+    $('xnKhong').onclick = function(){ xong(null); };
+    $('xnNhap').onkeydown = function(ev){ if (ev.key === 'Enter' && !nhieuDong) $('xnCo').click(); };
+    lop.onclick = function(ev){ if (ev.target === lop) xong(null); };
+    $('xnNhap').focus();
+  });
+}
 function giaTri(id){ var x=$(id); return x ? x.value : ''; }
 
 /* ---------- Đăng nhập ---------- */
@@ -157,7 +187,7 @@ function doiMatKhau(){
 var TIEU_DE = { dashboard:'Trang chủ', documents:'Văn bản chỉ đạo', document:'Chi tiết văn bản', reports:'Báo cáo', report:'Báo cáo', tasks:'Nhiệm vụ', approval:'Duyệt báo cáo', users:'Quản lý nhân sự', units:'Quản lý đơn vị', logs:'Nhật ký hoạt động', settings:'Cấu hình hệ thống' };
 function di(trang, thamSo){
   if (hen) { clearInterval(hen); hen = null; }
-  if (window.__chuaLuu && !confirm('Có nội dung chưa lưu. Rời trang?')) return;
+  if (window.__chuaLuu) { xacNhan('Có nội dung chưa lưu. Rời trang?', 'Rời trang', true).then(function(c){ if (c) { window.__chuaLuu = false; di(trang, thamSo); } }); return; }
   window.__chuaLuu = false;
   TRANG_HIEN_TAI = trang;
   dongMenuThem();
@@ -312,8 +342,9 @@ function luuDeCuong(){
   return api('saveRequirements', window.__VB['Mã văn bản'], ds).then(function(r){ DE_CUONG = r; veDeCuong(true); icon(); bao('Đã lưu đề cương.'); });
 }
 function xacNhanDeCuong(ma){
-  if (!confirm('Xác nhận đề cương này để phát hành báo cáo?')) return;
+  xacNhan('Xác nhận đề cương này để phát hành báo cáo?', 'Xác nhận').then(function(c){ if (!c) return;
   luuDeCuong().then(function(){ return api('confirmOutline', ma); }).then(function(){ bao('Đã xác nhận đề cương.'); veChiTietVanBan(ma); }).catch(loiApi);
+  });
 }
 function moSuaVanBan(){
   var v = window.__VB;
@@ -458,8 +489,8 @@ function chenGoiY(i, cuoi){
   window.__chuaLuu = true; $('ai'+i).innerHTML = '<div class="mo">Đã chèn gợi ý AI. Hãy rà soát, điền chỗ [cần bổ sung ...] rồi bấm Lưu.</div>';
 }
 function taiMinhChung(i, input){
-  docTep(input).then(function(f){ if (!f) return; var mt = prompt('Mô tả minh chứng (tùy chọn):') || '';
-    return api('uploadEvidence', BC.baoCao['Mã báo cáo'], BC.muc[i]['Mã nội dung'], f, mt).then(function(){ bao('Đã tải minh chứng.'); return luuBaoCao(true); }).then(function(){ veChiTietBaoCao(BC.baoCao['Mã báo cáo']); });
+  docTep(input).then(function(f){ if (!f) return; return nhapChu('Mô tả minh chứng (tùy chọn):').then(function(mt){ if (mt === null) return; mt = mt || '';
+    return api('uploadEvidence', BC.baoCao['Mã báo cáo'], BC.muc[i]['Mã nội dung'], f, mt).then(function(){ bao('Đã tải minh chứng.'); return luuBaoCao(true); }).then(function(){ veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }); });
   }).catch(loiApi);
 }
 function kiemTraBC(dungAI){
@@ -470,8 +501,8 @@ function kiemTraBC(dungAI){
 }
 function guiDuyet(){
   luuBaoCao(true).then(function(){
-    var gc = prompt('Ghi chú gửi lãnh đạo (tùy chọn):'); if (gc === null) return;
-    return api('submitReport', BC.baoCao['Mã báo cáo'], gc).then(function(){ bao('Đã gửi lãnh đạo duyệt.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); });
+    return nhapChu('Ghi chú gửi lãnh đạo (tùy chọn):', false, true).then(function(gc){ if (gc === null) return;
+    return api('submitReport', BC.baoCao['Mã báo cáo'], gc).then(function(){ bao('Đã gửi lãnh đạo duyệt.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }); });
   }).catch(loiApi);
 }
 function yeuCauSua(){
@@ -481,16 +512,16 @@ function pheDuyet(){
   moHop('<h3>Phê duyệt báo cáo</h3><p>Nội dung báo cáo sẽ được khóa sau khi phê duyệt. Muốn sửa phải mở lại theo quy trình.</p><div class="o"><label>Ý kiến (tùy chọn)</label><textarea id="ykDuyet" rows="3"></textarea></div><div class="nhomNut"><button class="nut luc" onclick="api(\'approveReport\',BC.baoCao[\'Mã báo cáo\'],giaTri(\'ykDuyet\')).then(function(){dongHop();bao(\'Đã phê duyệt.\');veChiTietBaoCao(BC.baoCao[\'Mã báo cáo\'])}).catch(loiApi)">Phê duyệt</button><button class="nut phu" onclick="dongHop()">Hủy</button></div>');
 }
 function moLai(){
-  var ld = prompt('Lý do mở lại báo cáo:'); if (!ld) return;
-  api('reopenReport', BC.baoCao['Mã báo cáo'], ld).then(function(){ bao('Đã mở lại báo cáo.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi);
+  nhapChu('Lý do mở lại báo cáo:', true, true).then(function(ld){ if (!ld) return;
+  api('reopenReport', BC.baoCao['Mã báo cáo'], ld).then(function(){ bao('Đã mở lại báo cáo.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi); });
 }
 function huyBC(){
-  var ld = prompt('Lý do hủy báo cáo:'); if (!ld) return;
-  api('cancelReport', BC.baoCao['Mã báo cáo'], ld).then(function(){ bao('Đã hủy báo cáo.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi);
+  nhapChu('Lý do hủy báo cáo:', true, true).then(function(ld){ if (!ld) return;
+  api('cancelReport', BC.baoCao['Mã báo cáo'], ld).then(function(){ bao('Đã hủy báo cáo.'); veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi); });
 }
 function themMucBC(){
-  var t = prompt('Tiêu đề mục mới:'); if (!t) return;
-  luuBaoCao(true).then(function(){ return api('addSection', BC.baoCao['Mã báo cáo'], t); }).then(function(){ veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi);
+  nhapChu('Tiêu đề mục mới:', true).then(function(t){ if (!t) return;
+  luuBaoCao(true).then(function(){ return api('addSection', BC.baoCao['Mã báo cáo'], t); }).then(function(){ veChiTietBaoCao(BC.baoCao['Mã báo cáo']); }).catch(loiApi); });
 }
 /* ---- Xuất Word theo thể thức Nghị định 30/2020/NĐ-CP ---- */
 var XUAT = null;
@@ -626,14 +657,18 @@ function moSuaNguoi(i){
 }
 function luuNguoi(ma){
   var maMoi = $('ndMa') ? giaTri('ndMa').trim() : '';
-  if (ma && maMoi && maMoi !== ma && !confirm('Đổi mã người dùng ' + ma + ' thành ' + maMoi + '? Mã sẽ được cập nhật ở toàn bộ dữ liệu.')) return;
+  if (ma && maMoi && maMoi !== ma && !window.__daXNMa) {
+    xacNhan('Đổi mã người dùng ' + ma + ' thành ' + maMoi + '? Mã sẽ được cập nhật ở toàn bộ dữ liệu.', 'Đổi mã').then(function(c){ if (c) { window.__daXNMa = true; luuNguoi(ma); } });
+    return;
+  }
+  window.__daXNMa = false;
   api('saveUser', { ma: ma || null, maMoi: maMoi, tenDangNhap: giaTri('ndDN'), hoTen: giaTri('ndTen'), maDonVi: giaTri('ndDV'), boPhan: giaTri('ndBP'), chucVu: giaTri('ndCV'), vaiTro: giaTri('ndVT'), chucDanhKy: giaTri('ndCDK'), sdt: giaTri('ndSDT'), email: giaTri('ndEmail'),
     quyenKy: $('ndKy').checked, quyenLap: $('ndLap').checked, quyenDuyet: $('ndDuyet').checked, laNguoiDungDau: $('ndDau') ? $('ndDau').checked : false })
   .then(function(r){ if (r.matKhauTam) moHop('<h3>Đã tạo tài khoản</h3><div class="tot">Mật khẩu tạm: <b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Mật khẩu chỉ hiện một lần. Gửi riêng cho người dùng; họ sẽ được yêu cầu đổi khi đăng nhập.</p><button class="nut" onclick="dongHop()">Đóng</button>'); else if (r.dangNhapLai) { dongHop(); bao('Đã đổi mã tài khoản của bạn. Vui lòng đăng nhập lại.'); setTimeout(dangXuat, 1500); return; } else { dongHop(); bao('Đã lưu.'); } veNhanSu(); })
-  .catch(loiApi);
+  .catch(function(err){ loiApi(err); veNhanSu(); });
 }
-function capLaiMK(ma){ if (!confirm('Đặt lại mật khẩu của ' + ma + ' về mặc định 123456?')) return; api('resetUserPassword', ma).then(function(r){ moHop('<h3>Đã cấp lại mật khẩu</h3><div class="tot">Mật khẩu mới: <b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Người dùng sẽ được yêu cầu đổi mật khẩu khi đăng nhập.</p><button class="nut" onclick="dongHop()">Đóng</button>'); }).catch(loiApi); }
-function khoaNguoi(ma, khoa){ if (!confirm((khoa?'Khóa':'Mở khóa') + ' tài khoản ' + ma + '?')) return; api('setUserStatus', ma, khoa).then(function(){ bao('Đã cập nhật.'); veNhanSu(); }).catch(loiApi); }
+function capLaiMK(ma){ xacNhan('Đặt lại mật khẩu của ' + ma + ' về mặc định 123456?', 'Cấp lại').then(function(c){ if (!c) return; api('resetUserPassword', ma).then(function(r){ moHop('<h3>Đã cấp lại mật khẩu</h3><div class="tot">Mật khẩu mới: <b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Người dùng sẽ được yêu cầu đổi mật khẩu khi đăng nhập.</p><button class="nut" onclick="dongHop()">Đóng</button>'); }).catch(loiApi); }); }
+function khoaNguoi(ma, khoa){ xacNhan((khoa?'Khóa':'Mở khóa') + ' tài khoản ' + ma + '?', khoa?'Khóa':'Mở khóa', khoa).then(function(c){ if (!c) return; api('setUserStatus', ma, khoa).then(function(){ bao('Đã cập nhật.'); veNhanSu(); }).catch(loiApi); }); }
 
 /* ================== ĐƠN VỊ ================== */
 var DV_DS = [];
