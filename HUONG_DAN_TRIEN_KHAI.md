@@ -168,3 +168,9 @@ Tệp `DemoData.gs` điền dữ liệu mẫu có liên kết đúng mã cho c�
 5. Muốn xóa sạch: chạy **`xoaDuLieuDemo()`**. Hàm chỉ xóa các dòng demo và các dòng phát sinh khi thao tác trên báo cáo demo; tệp PDF demo được chuyển vào Thùng rác Drive.
 
 Gợi ý thử: đăng nhập `gd.dongson` để duyệt báo cáo đang chờ, `nv.bimson` để sửa báo cáo bị trả lại, `nv.samson` để làm nhiệm vụ đang dở, `gd.thieuhoa` để xuất Word báo cáo đã phê duyệt.
+
+## 14. Mật khẩu và mã người dùng
+
+- **Cấp lại MK** (màn hình Nhân sự): đặt mật khẩu về mặc định **123456**. Khi đăng nhập, người dùng được nhắc đổi mật khẩu.
+- Đổi mật khẩu không còn quy tắc độ dài hay bắt buộc có chữ và số, chỉ cần không để trống. Các ô mật khẩu có nút con mắt để hiện hoặc ẩn.
+- **Đổi Mã người dùng**: bấm **Sửa** một tài khoản, sửa ô *Mã người dùng* (2-20 ký tự, không dấu). Hệ thống cập nhật mã mới ở mọi Sheet có tham chiếu (NHAN_SU, DON_VI, BAO_CAO, NOI_DUNG_BAO_CAO, GIAO_VIEC, DUYET_BAO_CAO, THONG_BAO, NHAT_KY...). Không cho trùng mã đã có. Người dùng bị đổi mã sẽ phải đăng nhập lại.

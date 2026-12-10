@@ -133,12 +133,22 @@ function vaoUngDung(user){
 
 function moDoiMatKhau(batBuoc){
   moHop('<h3>Đổi mật khẩu</h3>' + (batBuoc ? '<div class="canh">Bạn đang dùng mật khẩu tạm. Vui lòng đổi mật khẩu mới.</div>' : '') +
-    '<div class="o"><label>Mật khẩu hiện tại</label><input type="password" id="mkCu"></div>' +
-    '<div class="o"><label>Mật khẩu mới (≥ 8 ký tự, có chữ và số)</label><input type="password" id="mkMoi"></div>' +
-    '<div class="o"><label>Nhập lại mật khẩu mới</label><input type="password" id="mkMoi2"></div>' +
+    oMatKhau('mkCu', 'Mật khẩu hiện tại') + oMatKhau('mkMoi', 'Mật khẩu mới') + oMatKhau('mkMoi2', 'Nhập lại mật khẩu mới') +
     '<div class="nhomNut"><button class="nut" onclick="doiMatKhau()">Lưu</button><button class="nut phu" onclick="dongHop()">Đóng</button></div>');
+  icon();
+}
+/** Ô mật khẩu có nút hiện / ẩn */
+function oMatKhau(id, nhan){
+  return '<div class="o"><label>'+e(nhan)+'</label><div class="oMK"><input type="password" id="'+id+'" autocomplete="off">' +
+    '<button type="button" class="nutMK" onclick="batMK(\''+id+'\', this)" aria-label="Hiện mật khẩu" title="Hiện / ẩn"><i data-lucide="eye"></i></button></div></div>';
+}
+function batMK(id, nut){
+  var i = $(id), hien = i.type === 'password';
+  i.type = hien ? 'text' : 'password';
+  nut.innerHTML = '<i data-lucide="' + (hien ? 'eye-off' : 'eye') + '"></i>'; icon();
 }
 function doiMatKhau(){
+  if (!giaTri('mkMoi')) return bao('Vui lòng nhập mật khẩu mới.', true);
   if (giaTri('mkMoi') !== giaTri('mkMoi2')) return bao('Mật khẩu nhập lại không khớp.', true);
   api('changePassword', giaTri('mkCu'), giaTri('mkMoi')).then(function(){ dongHop(); bao('Đã đổi mật khẩu.'); USER.canDoiMatKhau=false; }).catch(loiApi);
 }
@@ -600,7 +610,7 @@ function moSuaNguoi(i){
   layDonVi().then(function(dv){
     var la = USER.vaiTro === 'ADMIN';
     moHop('<h3>' + (n.ma ? 'Sửa tài khoản ' + e(n.ma) : 'Thêm tài khoản') + '</h3>' +
-      (n.ma ? '' : '<div class="o"><label>Tên đăng nhập</label><input id="ndDN" placeholder="vd: nguyenvana"></div>') +
+      (n.ma ? '<div class="hang"><div class="o"><label>Mã người dùng</label><input id="ndMa" value="'+e(n.ma)+'" maxlength="20"><div class="mo">Đổi mã sẽ cập nhật mã này ở toàn bộ dữ liệu (báo cáo, nhiệm vụ, nhật ký...).</div></div><div class="o"><label>Tên đăng nhập</label><input value="'+e(n.tenDangNhap)+'" disabled></div></div>' : '<div class="o"><label>Tên đăng nhập</label><input id="ndDN" placeholder="vd: nguyenvana"></div>') +
       '<div class="hang"><div class="o"><label>Họ và tên</label><input id="ndTen" value="'+e(n.hoTen)+'"></div>' +
       '<div class="o"><label>Đơn vị</label><select id="ndDV" '+(la?'':'disabled')+'>' + dv.map(function(d){ return '<option value="'+e(d.ma)+'" '+(d.ma===(n.maDonVi||USER.maDonVi)?'selected':'')+'>'+e(d.ten)+'</option>'; }).join('') + '</select></div></div>' +
       '<div class="hang"><div class="o"><label>Bộ phận</label><input id="ndBP" value="'+e(n.boPhan)+'"></div><div class="o"><label>Chức vụ</label><input id="ndCV" value="'+e(n.chucVu)+'"></div></div>' +
@@ -615,12 +625,14 @@ function moSuaNguoi(i){
   });
 }
 function luuNguoi(ma){
-  api('saveUser', { ma: ma || null, tenDangNhap: giaTri('ndDN'), hoTen: giaTri('ndTen'), maDonVi: giaTri('ndDV'), boPhan: giaTri('ndBP'), chucVu: giaTri('ndCV'), vaiTro: giaTri('ndVT'), chucDanhKy: giaTri('ndCDK'), sdt: giaTri('ndSDT'), email: giaTri('ndEmail'),
+  var maMoi = $('ndMa') ? giaTri('ndMa').trim() : '';
+  if (ma && maMoi && maMoi !== ma && !confirm('Đổi mã người dùng ' + ma + ' thành ' + maMoi + '? Mã sẽ được cập nhật ở toàn bộ dữ liệu.')) return;
+  api('saveUser', { ma: ma || null, maMoi: maMoi, tenDangNhap: giaTri('ndDN'), hoTen: giaTri('ndTen'), maDonVi: giaTri('ndDV'), boPhan: giaTri('ndBP'), chucVu: giaTri('ndCV'), vaiTro: giaTri('ndVT'), chucDanhKy: giaTri('ndCDK'), sdt: giaTri('ndSDT'), email: giaTri('ndEmail'),
     quyenKy: $('ndKy').checked, quyenLap: $('ndLap').checked, quyenDuyet: $('ndDuyet').checked, laNguoiDungDau: $('ndDau') ? $('ndDau').checked : false })
-  .then(function(r){ if (r.matKhauTam) moHop('<h3>Đã tạo tài khoản</h3><div class="tot">Mật khẩu tạm: <b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Mật khẩu chỉ hiện một lần. Gửi riêng cho người dùng; họ sẽ được yêu cầu đổi khi đăng nhập.</p><button class="nut" onclick="dongHop()">Đóng</button>'); else { dongHop(); bao('Đã lưu.'); } veNhanSu(); })
+  .then(function(r){ if (r.matKhauTam) moHop('<h3>Đã tạo tài khoản</h3><div class="tot">Mật khẩu tạm: <b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Mật khẩu chỉ hiện một lần. Gửi riêng cho người dùng; họ sẽ được yêu cầu đổi khi đăng nhập.</p><button class="nut" onclick="dongHop()">Đóng</button>'); else if (r.dangNhapLai) { dongHop(); bao('Đã đổi mã tài khoản của bạn. Vui lòng đăng nhập lại.'); setTimeout(dangXuat, 1500); return; } else { dongHop(); bao('Đã lưu.'); } veNhanSu(); })
   .catch(loiApi);
 }
-function capLaiMK(ma){ if (!confirm('Cấp lại mật khẩu tạm cho ' + ma + '?')) return; api('resetUserPassword', ma).then(function(r){ moHop('<h3>Mật khẩu tạm mới</h3><div class="tot"><b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Chỉ hiện một lần.</p><button class="nut" onclick="dongHop()">Đóng</button>'); }).catch(loiApi); }
+function capLaiMK(ma){ if (!confirm('Đặt lại mật khẩu của ' + ma + ' về mặc định 123456?')) return; api('resetUserPassword', ma).then(function(r){ moHop('<h3>Đã cấp lại mật khẩu</h3><div class="tot">Mật khẩu mới: <b style="font-size:18px">'+e(r.matKhauTam)+'</b></div><p class="mo">Người dùng sẽ được yêu cầu đổi mật khẩu khi đăng nhập.</p><button class="nut" onclick="dongHop()">Đóng</button>'); }).catch(loiApi); }
 function khoaNguoi(ma, khoa){ if (!confirm((khoa?'Khóa':'Mở khóa') + ' tài khoản ' + ma + '?')) return; api('setUserStatus', ma, khoa).then(function(){ bao('Đã cập nhật.'); veNhanSu(); }).catch(loiApi); }
 
 /* ================== ĐƠN VỊ ================== */

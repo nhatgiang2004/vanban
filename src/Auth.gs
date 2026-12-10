@@ -36,9 +36,12 @@ function taoMatKhauTam_() {
   return s + '@' + ((bytes[11] + 256) % 90 + 10);
 }
 
+/** Mật khẩu mặc định khi cấp lại (người dùng sẽ được yêu cầu đổi khi đăng nhập) */
+const MAT_KHAU_MAC_DINH = '123456';
+
+/** Không áp quy tắc độ mạnh: chỉ cần không để trống */
 function kiemTraDoManh_(mk) {
-  if (!mk || mk.length < 8) throw new Error('Mật khẩu phải có ít nhất 8 ký tự.');
-  if (!/[A-Za-z]/.test(mk) || !/\d/.test(mk)) throw new Error('Mật khẩu phải gồm cả chữ và số.');
+  if (!mk || !String(mk).length) throw new Error('Vui lòng nhập mật khẩu mới.');
 }
 
 /* ===================== PHIÊN ===================== */

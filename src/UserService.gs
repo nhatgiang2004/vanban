@@ -61,11 +61,18 @@ function saveUser(token, d) {
       'Số điện thoại': chuoi_(d.sdt, 30), 'Email': chuoi_(d.email, 100)
     };
 
-    let matKhauTam = null, ma = d.ma;
+    let matKhauTam = null, ma = d.ma, doiMa = false;
     if (ma) {
       const cu = timTheoMa_('NGUOI_DUNG', ma);
       if (!cu) throw new Error('Không tìm thấy tài khoản.');
       canQuyen_(laAdmin_(u) || (cu['Mã đơn vị'] === u['Mã đơn vị'] && cu['Vai trò'] === VAI_TRO.NHAN_VIEN));
+      // Đổi Mã người dùng (nếu có nhập mã mới khác mã cũ)
+      const maMoi = String(d.maMoi || '').trim();
+      if (maMoi && maMoi !== ma) {
+        doiMaNguoiDung_(ma, maMoi, u);
+        doiMa = ma === u['Mã người dùng'];
+        ma = maMoi;
+      }
       capNhatDong_('NGUOI_DUNG', ma, tk);
       const h = docBang_('NHAN_SU').filter(function (x) { return x['Mã người dùng'] === ma; })[0];
       if (h) capNhatDong_('NHAN_SU', h['Mã nhân sự'], hs);
@@ -85,7 +92,7 @@ function saveUser(token, d) {
       ghiNhatKy_(u['Mã người dùng'], u['Mã đơn vị'], 'Tạo tài khoản', 'Tài khoản', ma, dn);
     }
     if (d.laNguoiDungDau) capNhatDong_('DON_VI', maDonVi, { 'Mã người đứng đầu': ma, 'Tên người đứng đầu': hoTen });
-    return { ma: ma, matKhauTam: matKhauTam };
+    return { ma: ma, matKhauTam: matKhauTam, dangNhapLai: doiMa };
   });
 }
 
@@ -107,11 +114,77 @@ function resetUserPassword(token, ma) {
     const cu = timTheoMa_('NGUOI_DUNG', ma);
     if (!cu) throw new Error('Không tìm thấy tài khoản.');
     canQuyen_(laAdmin_(u) || (laLanhDao_(u) && cu['Mã đơn vị'] === u['Mã đơn vị'] && cu['Vai trò'] === VAI_TRO.NHAN_VIEN));
-    const mk = taoMatKhauTam_();
-    capNhatDong_('NGUOI_DUNG', ma, { 'Mật khẩu đã mã hóa': bamMatKhau_(mk), 'Ghi chú': 'DOI_MAT_KHAU' });
+    const mk = MAT_KHAU_MAC_DINH;
+    const ghiChu = String(cu['Ghi chú'] || '').replace('DOI_MAT_KHAU', '').trim();
+    capNhatDong_('NGUOI_DUNG', ma, { 'Mật khẩu đã mã hóa': bamMatKhau_(mk), 'Ghi chú': (ghiChu ? ghiChu + ' ' : '') + 'DOI_MAT_KHAU' });
     xoaPhienGhiNhoCua_(ma);
     CacheService.getScriptCache().remove('SAI_' + String(cu['Tên đăng nhập']).toLowerCase());
     ghiNhatKy_(u['Mã người dùng'], u['Mã đơn vị'], 'Cấp lại mật khẩu', 'Tài khoản', ma, '');
     return { matKhauTam: mk };
   });
+}
+
+/**
+ * Các cột ở mọi Sheet lưu Mã người dùng. Khi đổi mã, tất cả được cập nhật theo.
+ * NHAT_KY 'Mã đối tượng' chỉ cập nhật ở dòng có 'Loại đối tượng' = 'Tài khoản'.
+ */
+const COT_MA_NGUOI_DUNG = {
+  NGUOI_DUNG: ['Mã người dùng', 'Người tạo'],
+  NHAN_SU: ['Mã người dùng', 'Mã người quản lý', 'Người tạo'],
+  DON_VI: ['Mã người đứng đầu', 'Người tạo'],
+  VAN_BAN: ['Người tải lên'],
+  YEU_CAU: ['Người xác nhận'],
+  BAO_CAO: ['Người lập', 'Mã lãnh đạo phụ trách', 'Người phê duyệt'],
+  NOI_DUNG_BAO_CAO: ['Người nhập', 'Người cập nhật'],
+  GIAO_VIEC: ['Mã người được giao', 'Mã người giao'],
+  MINH_CHUNG: ['Người tải lên'],
+  DUYET_BAO_CAO: ['Mã người duyệt'],
+  MAU_WORD: ['Người cập nhật'],
+  NHAT_KY: ['Mã người dùng'],
+  CAU_HINH: ['Người cập nhật'],
+  THONG_BAO: ['Mã người nhận'],
+  PHIEN_BAN_BAO_CAO: ['Người tạo phiên bản']
+};
+
+/** Đổi Mã người dùng cũ -> mới trên toàn bộ dữ liệu. Trả về số ô đã cập nhật. */
+function doiMaNguoiDung_(cu, moi, nguoiThucHien) {
+  if (!/^[A-Za-z0-9_.-]{2,20}$/.test(moi)) throw new Error('Mã người dùng 2-20 ký tự, chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới.');
+  if (docBang_('NGUOI_DUNG').some(function (x) { return String(x['Mã người dùng']) === moi; })) throw new Error('Mã người dùng ' + moi + ' đã tồn tại.');
+  let dem = 0;
+  voiKhoa_(function () {
+    Object.keys(COT_MA_NGUOI_DUNG).forEach(function (ten) {
+      const sh = sheet_(ten), last = sh.getLastRow();
+      if (last < 2) return;
+      const tde = tieuDe_(ten);
+      const cotLoai = ten === 'NHAT_KY' ? tde.indexOf('Loại đối tượng') : -1;
+      const cotDT = ten === 'NHAT_KY' ? tde.indexOf('Mã đối tượng') : -1;
+      const cacCot = COT_MA_NGUOI_DUNG[ten].map(function (c) { return tde.indexOf(c); }).filter(function (i) { return i >= 0; });
+      if (cotDT >= 0) cacCot.push(cotDT);
+      let loai = null;
+      if (cotLoai >= 0) loai = sh.getRange(2, cotLoai + 1, last - 1, 1).getValues();
+      cacCot.forEach(function (c) {
+        const rg = sh.getRange(2, c + 1, last - 1, 1), v = rg.getValues();
+        let doi = false;
+        v.forEach(function (r, i) {
+          if (String(r[0]) !== String(cu)) return;
+          if (c === cotDT && (!loai || loai[i][0] !== 'Tài khoản')) return;
+          r[0] = moi; doi = true; dem++;
+        });
+        if (doi) rg.setValues(v);
+      });
+    });
+  });
+  // Bộ đếm sinh mã tự động không được trùng với mã vừa đặt (vd NV00050)
+  const m = moi.match(/^NV(\d+)$/);
+  const props = PropertiesService.getScriptProperties();
+  if (m && Number(m[1]) > Number(props.getProperty('SEQ_NGUOI_DUNG') || 0)) props.setProperty('SEQ_NGUOI_DUNG', String(Number(m[1])));
+  // Phiên ghi nhớ đăng nhập của mã cũ: buộc đăng nhập lại
+  xoaPhienGhiNhoCua_(cu);
+  // Danh sách mã demo (để xoaDuLieuDemo vẫn đúng)
+  try {
+    const dm = JSON.parse(props.getProperty('DEMO_MA') || 'null');
+    if (dm && dm.NGUOI_DUNG && dm.NGUOI_DUNG.indexOf(cu) >= 0) { dm.NGUOI_DUNG[dm.NGUOI_DUNG.indexOf(cu)] = moi; props.setProperty('DEMO_MA', JSON.stringify(dm)); }
+  } catch (e) {}
+  ghiNhatKy_(nguoiThucHien['Mã người dùng'] === cu ? moi : nguoiThucHien['Mã người dùng'], nguoiThucHien['Mã đơn vị'], 'Đổi mã người dùng', 'Tài khoản', moi, cu + ' -> ' + moi + ' (' + dem + ' ô dữ liệu)');
+  return dem;
 }
