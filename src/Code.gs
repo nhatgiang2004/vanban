@@ -19,9 +19,8 @@ function doGet(e) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover')
     .addMetaTag('mobile-web-app-capable', 'yes')
     .addMetaTag('apple-mobile-web-app-capable', 'yes')
-    .addMetaTag('apple-mobile-web-app-title', 'VNPOST Report')
-    .addMetaTag('apple-mobile-web-app-status-bar-style', 'black-translucent')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  // Apps Script chỉ cho phép các thẻ meta: viewport, mobile-web-app-capable, apple-mobile-web-app-capable, google-site-verification
   // Biểu tượng ứng dụng (favicon / khi thêm vào màn hình chính): dùng Logo nếu là ảnh PNG/ICO
   try { out.setFaviconUrl(gd.logo || 'https://ssl.gstatic.com/docs/script/images/favicon.ico'); } catch (err) {}
   return out;
